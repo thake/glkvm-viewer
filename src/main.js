@@ -6,7 +6,6 @@ const {
   DEFAULT_SHORTCUTS,
   normalizeShortcuts,
   matchesChord,
-  formatChord,
 } = require('./shortcuts');
 const { generateCustomEdid, getDefaultEdid } = require('./edid');
 const { parseGlkvmUrl } = require('./url');
@@ -49,10 +48,31 @@ if (!gotLock) {
 
 const stateFile = () => path.join(app.getPath('userData'), 'window-state.json');
 
+function isVisibleOnAnyDisplay(bounds) {
+  if (typeof bounds.x !== 'number' || typeof bounds.y !== 'number') return false;
+  const displays = screen.getAllDisplays();
+  return displays.some(({ workArea }) => {
+    const overlapX =
+      Math.min(bounds.x + bounds.width, workArea.x + workArea.width) -
+      Math.max(bounds.x, workArea.x);
+    const overlapY =
+      Math.min(bounds.y + bounds.height, workArea.y + workArea.height) -
+      Math.max(bounds.y, workArea.y);
+    return overlapX >= 100 && overlapY >= 60;
+  });
+}
+
 function loadWindowState() {
   try {
     const parsed = JSON.parse(fs.readFileSync(stateFile(), 'utf8'));
     if (typeof parsed.width === 'number' && typeof parsed.height === 'number') {
+      if (!isVisibleOnAnyDisplay(parsed)) {
+        return {
+          width: parsed.width,
+          height: parsed.height,
+          isMaximized: Boolean(parsed.isMaximized),
+        };
+      }
       return parsed;
     }
   } catch {
@@ -331,15 +351,27 @@ function createWindow() {
   // Open external links in the host browser instead of spawning stray Electron windows.
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     try {
-      if (targetUrl && new URL(url).origin === targetUrl.origin) {
+      const parsed = new URL(url);
+      if (targetUrl && parsed.origin === targetUrl.origin) {
         return { action: 'allow' };
       }
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        shell.openExternal(parsed.toString());
+      }
     } catch {
-      // Fall through to deny.
+      // Invalid URL; ignore.
     }
-    shell.openExternal(url);
     return { action: 'deny' };
   });
+
+  mainWindow.webContents.on(
+    'did-start-navigation',
+    (_event, _url, _isInPlace, isMainFrame) => {
+      if (isMainFrame) {
+        isRecordingShortcut = false;
+      }
+    }
+  );
 
   mainWindow.webContents.on(
     'did-fail-load',
@@ -368,7 +400,8 @@ app.on('second-instance', () => {
   mainWindow.focus();
 });
 
-app.whenReady().then(() => {
+if (gotLock) {
+  app.whenReady().then(() => {
   const allowedPermissions = new Set([
     'clipboard-read',
     'clipboard-sanitized-write',
@@ -559,10 +592,11 @@ app.whenReady().then(() => {
 
   createWindow();
 
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    });
   });
-});
+}
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {

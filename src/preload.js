@@ -151,6 +151,7 @@ function handleShortcut(payload) {
 let minimalUiActive = false;
 let autoFitWindowEnabled = true;
 let autoAdaptFullscreenEnabled = true;
+let currentShortcuts = null;
 let edidBusy = false;
 let isWindowMaximized = false;
 let headerTitleEl = null;
@@ -160,7 +161,20 @@ let menuAutoFitCheckEl = null;
 let menuAutoAdaptFsCheckEl = null;
 let headerMinimalBtnEl = null;
 let headerAdaptBtnEl = null;
+let headerFsBtnEl = null;
 let headerMaxBtnEl = null;
+const menuAccelEls = new Map();
+
+function getShortcutHint(id, fallback) {
+  if (!currentShortcuts) return fallback;
+  if (id === 'altTab') {
+    return formatChordLabel(currentShortcuts.altTabChord) || fallback;
+  }
+  if (currentShortcuts.host && currentShortcuts.host[id]) {
+    return formatChordLabel(currentShortcuts.host[id]) || fallback;
+  }
+  return fallback;
+}
 
 function isSetupPage() {
   return window.location.protocol === 'file:';
@@ -574,6 +588,10 @@ function ensureCsdStyles() {
     #glkvm-settings-dialog .glkvm-sd-btn.is-primary:hover {
       background: #1d4ed8;
     }
+    #glkvm-settings-dialog .glkvm-sd-btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
   `;
   (document.head || document.documentElement).appendChild(style);
 }
@@ -624,10 +642,17 @@ function updateMinimalUiIndicators() {
     menuAutoAdaptFsCheckEl.textContent = autoAdaptFullscreenEnabled ? '✓' : '';
   }
   if (headerMinimalBtnEl) {
+    const hHint = getShortcutHint('toggleMinimalUi', 'Ctrl+Alt+Shift+H');
     headerMinimalBtnEl.classList.toggle('is-active', minimalUiActive);
     headerMinimalBtnEl.title = minimalUiActive
-      ? 'Show GLKVM toolbar & status bar (Ctrl+Alt+Shift+H)'
-      : 'Minimal UI — hide GLKVM toolbar & status bar (Ctrl+Alt+Shift+H)';
+      ? `Show GLKVM toolbar & status bar (${hHint})`
+      : `Minimal UI — hide GLKVM toolbar & status bar (${hHint})`;
+  }
+  if (headerAdaptBtnEl) {
+    headerAdaptBtnEl.title = `Adapt remote resolution to window (${getShortcutHint('adaptResolution', 'Ctrl+Alt+Shift+A')})`;
+  }
+  if (headerFsBtnEl) {
+    headerFsBtnEl.title = `Fullscreen (${getShortcutHint('toggleFullscreen', 'Ctrl+Alt+Shift+F')})`;
   }
 }
 
@@ -688,20 +713,20 @@ function ensureHeaderBar() {
     });
     left.appendChild(headerAdaptBtnEl);
 
-    const headerFsBtn = document.createElement('button');
-    headerFsBtn.type = 'button';
-    headerFsBtn.className = 'glkvm-hb-btn';
-    headerFsBtn.title = 'Fullscreen (Ctrl+Alt+Shift+F)';
-    headerFsBtn.setAttribute('aria-label', 'Toggle fullscreen');
-    headerFsBtn.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>`;
-    headerFsBtn.addEventListener('click', (e) => {
+    headerFsBtnEl = document.createElement('button');
+    headerFsBtnEl.type = 'button';
+    headerFsBtnEl.className = 'glkvm-hb-btn';
+    headerFsBtnEl.title = `Fullscreen (${getShortcutHint('toggleFullscreen', 'Ctrl+Alt+Shift+F')})`;
+    headerFsBtnEl.setAttribute('aria-label', 'Toggle fullscreen');
+    headerFsBtnEl.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>`;
+    headerFsBtnEl.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
-      headerFsBtn.blur();
+      headerFsBtnEl.blur();
       closeMenu();
       ipcRenderer.invoke('glkvm:host-action', 'fullscreen');
     });
-    left.appendChild(headerFsBtn);
+    left.appendChild(headerFsBtnEl);
   }
 
   headerTitleEl = document.createElement('div');
@@ -752,7 +777,7 @@ function ensureHeaderBar() {
     menuPopoverEl = document.createElement('div');
     menuPopoverEl.id = 'glkvm-viewer-menu-popover';
 
-    const menuAccelEls = new Map();
+    menuAccelEls.clear();
 
     const addItem = ({ label, accel, accelId, checkRef, onClick }) => {
       const item = document.createElement('button');
@@ -788,7 +813,6 @@ function ensureHeaderBar() {
       });
       menuPopoverEl.appendChild(item);
     };
-    window.__glkvmMenuAccelEls = menuAccelEls;
 
     const addSection = (title) => {
       const sec = document.createElement('div');
@@ -1129,7 +1153,7 @@ function applyMinimalUi(active, notify = true) {
   if (notify) {
     showToast(
       minimalUiActive
-        ? 'Minimal UI · Ctrl+Alt+Shift+H to show GLKVM toolbar'
+        ? `Minimal UI · ${getShortcutHint('toggleMinimalUi', 'Ctrl+Alt+Shift+H')} to show GLKVM toolbar`
         : 'Full GLKVM UI restored'
     );
   }
@@ -1526,10 +1550,14 @@ async function syncKeyboardLock() {
   try {
     if (isFs) {
       await navigator.keyboard.lock();
-      showToast('Keyboard locked · Alt+Tab goes to KVM (Ctrl+Alt+Shift+F to exit)');
+      showToast(
+        `Keyboard locked · Alt+Tab goes to KVM (${getShortcutHint('toggleFullscreen', 'Ctrl+Alt+Shift+F')} to exit)`
+      );
     } else if (typeof navigator.keyboard.unlock === 'function') {
       navigator.keyboard.unlock();
-      showToast('Windowed mode · Ctrl+Alt+` sends Alt+Tab to KVM');
+      showToast(
+        `Windowed mode · ${getShortcutHint('altTab', 'Ctrl+Alt+`')} sends Alt+Tab to KVM`
+      );
     }
   } catch {
     // Keyboard Lock may be unavailable depending on window state.
@@ -1673,12 +1701,14 @@ function chordSignature(chord) {
 }
 
 function syncMenuShortcutLabels(shortcuts) {
-  if (!shortcuts || !shortcuts.host || !window.__glkvmMenuAccelEls) return;
-  for (const [id, el] of window.__glkvmMenuAccelEls.entries()) {
-    if (shortcuts.host[id]) {
-      el.textContent = formatChordLabel(shortcuts.host[id]);
+  currentShortcuts = shortcuts || currentShortcuts;
+  if (!currentShortcuts || !currentShortcuts.host) return;
+  for (const [id, el] of menuAccelEls.entries()) {
+    if (currentShortcuts.host[id]) {
+      el.textContent = formatChordLabel(currentShortcuts.host[id]);
     }
   }
+  updateMinimalUiIndicators();
 }
 
 let settingsBackdropEl = null;
@@ -1767,6 +1797,7 @@ async function openShortcutsDialog() {
   body.appendChild(keymapSection);
 
   const keyButtons = [];
+  let saveBtnRef = null;
 
   const refreshConflicts = () => {
     const counts = new Map();
@@ -1781,8 +1812,11 @@ async function openShortcutsDialog() {
       if (conflict) hasConflict = true;
     }
     warnEl.textContent = hasConflict
-      ? 'Warning: duplicate shortcut detected (highlighted in red).'
+      ? 'Duplicate shortcut detected (highlighted in red). Resolve conflicts before saving.'
       : '';
+    if (saveBtnRef) {
+      saveBtnRef.disabled = hasConflict;
+    }
   };
 
   const addShortcutRow = (parent, label, getChord, setChord) => {
@@ -1909,6 +1943,8 @@ async function openShortcutsDialog() {
   saveBtn.type = 'button';
   saveBtn.className = 'glkvm-sd-btn is-primary';
   saveBtn.textContent = 'Save';
+  saveBtnRef = saveBtn;
+  refreshConflicts();
   saveBtn.addEventListener('click', async () => {
     await ipcRenderer.invoke('glkvm:save-keymap', kmSelect.value);
     const saved = await ipcRenderer.invoke('glkvm:save-shortcuts', draft);
