@@ -23,7 +23,7 @@
       font-family: system-ui, -apple-system, 'Segoe UI', 'Cantarell', 'Noto Sans', sans-serif;
     }
     .card {
-      width: min(440px, 92vw);
+      width: min(460px, 92vw);
       padding: 28px;
       border-radius: 12px;
       background: #171a21;
@@ -36,7 +36,7 @@
       font-weight: 600;
     }
     p {
-      margin: 0 0 20px;
+      margin: 0 0 18px;
       font-size: 13px;
       line-height: 1.5;
       color: #9ca3af;
@@ -63,11 +63,11 @@
     }
     .error {
       min-height: 18px;
-      margin: 8px 0 14px;
+      margin: 8px 0 12px;
       font-size: 12px;
       color: #f87171;
     }
-    button {
+    .primary-btn {
       width: 100%;
       padding: 10px 14px;
       border: none;
@@ -78,11 +78,88 @@
       font-weight: 500;
       cursor: pointer;
     }
-    button:hover {
+    .primary-btn:hover {
       background: #1d4ed8;
     }
+    .discovery {
+      margin-top: 20px;
+      padding-top: 16px;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .discovery-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .discovery-title {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: #9ca3af;
+    }
+    .discovery-actions {
+      display: flex;
+      gap: 6px;
+    }
+    .mini-btn {
+      padding: 4px 9px;
+      border-radius: 6px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(255, 255, 255, 0.06);
+      color: #d1d5db;
+      font-size: 11px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .mini-btn:hover:not(:disabled) {
+      background: rgba(255, 255, 255, 0.14);
+      color: #ffffff;
+    }
+    .mini-btn:disabled {
+      opacity: 0.5;
+      cursor: wait;
+    }
+    .discovery-status {
+      font-size: 12px;
+      color: #6b7280;
+    }
+    .device-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .device-btn {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 9px 12px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      background: #0f1115;
+      color: #f3f4f6;
+      font-size: 13px;
+      text-align: left;
+      cursor: pointer;
+    }
+    .device-btn:hover {
+      border-color: #3b82f6;
+      background: rgba(37, 99, 235, 0.14);
+    }
+    .device-host {
+      font-weight: 500;
+    }
+    .device-url {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      color: #93c5fd;
+    }
     .hint {
-      margin-top: 14px;
+      margin-top: 16px;
       font-size: 12px;
       color: #6b7280;
     }
@@ -94,7 +171,7 @@
 <body>
   <form class="card" id="setup-form">
     <h1>Connect to GLKVM</h1>
-    <p>Enter the URL of your GLKVM device. It will be saved locally in your user config directory.</p>
+    <p>Select a discovered GLKVM on your local network or enter its URL manually.</p>
     <label for="url-input">GLKVM URL</label>
     <input
       id="url-input"
@@ -105,9 +182,22 @@
       required
     />
     <div class="error" id="error-msg"></div>
-    <button type="submit">Connect &amp; Save</button>
+    <button type="submit" class="primary-btn">Connect &amp; Save</button>
+
+    <div class="discovery">
+      <div class="discovery-head">
+        <span class="discovery-title">Local Network</span>
+        <div class="discovery-actions">
+          <button type="button" class="mini-btn" id="rescan-btn">Rescan</button>
+          <button type="button" class="mini-btn" id="subnet-scan-btn">Scan LAN (/24)</button>
+        </div>
+      </div>
+      <div class="device-list" id="device-list"></div>
+      <div class="discovery-status" id="discovery-status">Searching for GLKVM devices…</div>
+    </div>
+
     <div class="hint">
-      Tip: Press <code>Ctrl+Alt+Shift+U</code> anytime to change the URL, or pass <code>--url=...</code> / <code>GLKVM_URL</code>.
+      Tip: You can change the URL anytime via the <code>☰</code> menu, <code>--url=...</code>, or <code>GLKVM_URL</code>.
     </div>
   </form>
 
@@ -115,6 +205,10 @@
     const form = document.getElementById('setup-form');
     const input = document.getElementById('url-input');
     const errorMsg = document.getElementById('error-msg');
+    const deviceList = document.getElementById('device-list');
+    const statusEl = document.getElementById('discovery-status');
+    const rescanBtn = document.getElementById('rescan-btn');
+    const subnetBtn = document.getElementById('subnet-scan-btn');
 
     window.glkvmSetup?.getCurrentUrl().then((current) => {
       if (current) input.value = current;
@@ -122,14 +216,67 @@
       input.select();
     });
 
-    form.addEventListener('submit', async (e) => {
-      e.preventDefault();
+    async function connectUrl(rawUrl) {
       errorMsg.textContent = '';
-      const result = await window.glkvmSetup.saveUrl(input.value);
+      const result = await window.glkvmSetup.saveUrl(rawUrl);
       if (!result.ok) {
         errorMsg.textContent = result.error || 'Invalid URL';
       }
+    }
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      await connectUrl(input.value);
     });
+
+    async function runDiscovery(scanSubnet) {
+      if (!window.glkvmSetup?.discoverDevices) return;
+      rescanBtn.disabled = true;
+      subnetBtn.disabled = true;
+      statusEl.textContent = scanSubnet
+        ? 'Scanning local /24 subnet on port 443…'
+        : 'Searching for GLKVM devices…';
+      try {
+        const devices = await window.glkvmSetup.discoverDevices({ scanSubnet });
+        deviceList.innerHTML = '';
+        if (!devices || devices.length === 0) {
+          statusEl.textContent = scanSubnet
+            ? 'No GLKVM devices found on the local subnet.'
+            : 'No default GLKVM hostnames found. Try "Scan LAN (/24)" or enter the IP above.';
+          return;
+        }
+        statusEl.textContent = '';
+        for (const dev of devices) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'device-btn';
+
+          const hostSpan = document.createElement('span');
+          hostSpan.className = 'device-host';
+          hostSpan.textContent = dev.hostname || dev.ip;
+
+          const urlSpan = document.createElement('span');
+          urlSpan.className = 'device-url';
+          urlSpan.textContent = dev.url;
+
+          btn.append(hostSpan, urlSpan);
+          btn.addEventListener('click', () => {
+            input.value = dev.url;
+            connectUrl(dev.url);
+          });
+          deviceList.appendChild(btn);
+        }
+      } catch {
+        statusEl.textContent = 'Discovery failed — please enter the URL manually.';
+      } finally {
+        rescanBtn.disabled = false;
+        subnetBtn.disabled = false;
+      }
+    }
+
+    rescanBtn.addEventListener('click', () => runDiscovery(false));
+    subnetBtn.addEventListener('click', () => runDiscovery(true));
+    runDiscovery(false);
   </script>
 </body>
 </html>

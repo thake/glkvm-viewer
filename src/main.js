@@ -10,6 +10,7 @@ const {
 } = require('./shortcuts');
 const { generateCustomEdid, getDefaultEdid } = require('./edid');
 const { parseGlkvmUrl } = require('./url');
+const { discoverGlkvmDevices } = require('./discovery');
 
 const OVERLAY_CSS = fs.readFileSync(path.join(__dirname, 'overlay.css'), 'utf8');
 
@@ -605,6 +606,13 @@ if (gotLock) {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.loadFile(path.join(__dirname, 'setup.html'));
     }
+  });
+
+  ipcMain.handle('glkvm:discover-devices', async (event, opts) => {
+    if (!isMainFrameSender(event) || !event.senderFrame?.url.startsWith('file://')) {
+      return [];
+    }
+    return discoverGlkvmDevices({ scanSubnet: Boolean(opts?.scanSubnet) });
   });
 
   ipcMain.handle('glkvm:save-config-url', (event, rawUrl) => {

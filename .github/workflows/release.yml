@@ -53,6 +53,7 @@ jobs:
           node --check src/edid.js
           node --check src/shortcuts.js
           node --check src/url.js
+          node --check src/discovery.js
           npm test
 
       - name: Build package

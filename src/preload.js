@@ -1600,6 +1600,7 @@ if (isSetupPage()) {
     saveUrl: (rawUrl) => ipcRenderer.invoke('glkvm:save-config-url', rawUrl),
     retryConnection: () => ipcRenderer.invoke('glkvm:retry-connection'),
     openSetup: () => ipcRenderer.invoke('glkvm:open-setup'),
+    discoverDevices: (opts) => ipcRenderer.invoke('glkvm:discover-devices', opts),
   });
 } else {
   contextBridge.exposeInMainWorld('glkvmHost', {

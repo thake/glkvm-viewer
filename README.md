@@ -29,7 +29,7 @@ Download the latest installer for your OS from the **[Releases page](https://git
 
 ## First-Run Setup
 
-On first launch, a setup screen prompts for your GLKVM URL (e.g. `https://192.168.1.100/`) and saves it locally to your user config directory (`~/.config/glkvm-viewer/config.json` on Linux, `%APPDATA%\glkvm-viewer\config.json` on Windows, `~/Library/Application Support/glkvm-viewer/config.json` on macOS).
+On first launch, the setup screen automatically searches your local network for GLKVM devices (via router DNS hostnames like `glkvm` / `glkvm.local` and an optional **Scan LAN (/24)** button) so you can connect in one click, or enter any URL manually (e.g. `https://192.168.1.100/`). Your choice is saved locally to your user config directory (`~/.config/glkvm-viewer/config.json` on Linux, `%APPDATA%\glkvm-viewer\config.json` on Windows, `~/Library/Application Support/glkvm-viewer/config.json` on macOS).
 
 You can change or override the URL anytime via:
 - **In-app**: press `Ctrl+Alt+Shift+U` (or `☰` → *Change GLKVM URL…*)
