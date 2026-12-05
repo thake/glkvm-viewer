@@ -6,6 +6,8 @@ const {
   normalizeShortcuts,
   matchesChord,
   formatChord,
+  getChordModifierCodes,
+  chordsConflict,
 } = require('../src/shortcuts');
 
 test('default host shortcuts match HOST_ACTIONS and have no duplicate chords', () => {
@@ -80,4 +82,29 @@ test('formatChord formats human-readable shortcut labels', () => {
     formatChord({ code: 'Digit4', control: true, alt: true, shift: true, meta: false }),
     'Ctrl+Alt+Shift+4'
   );
+});
+
+test('getChordModifierCodes returns all physical modifier key codes for a chord', () => {
+  assert.deepEqual(getChordModifierCodes(DEFAULT_SHORTCUTS.altTabChord), [
+    'ControlLeft',
+    'ControlRight',
+    'AltLeft',
+    'AltRight',
+  ]);
+  assert.deepEqual(
+    getChordModifierCodes({ code: 'Tab', control: false, alt: false, shift: false, meta: true }),
+    ['MetaLeft', 'MetaRight']
+  );
+  assert.deepEqual(
+    getChordModifierCodes({ code: 'F11', control: false, alt: false, shift: false, meta: false }),
+    []
+  );
+});
+
+test('chordsConflict detects exact and ignoreShift collisions', () => {
+  const altTab = { code: 'Backquote', control: true, alt: true, shift: false, meta: false };
+  const shifted = { code: 'Backquote', control: true, alt: true, shift: true, meta: false };
+  assert.equal(chordsConflict(altTab, shifted), false);
+  assert.equal(chordsConflict(altTab, shifted, { aIgnoreShift: true }), true);
+  assert.equal(chordsConflict(shifted, altTab, { bIgnoreShift: true }), true);
 });

@@ -3,7 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>GLKVM — Setup</title>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline';" />
+  <title>GLKVM Viewer — Setup</title>
   <style>
     :root {
       color-scheme: dark;
@@ -13,12 +14,13 @@
     }
     body {
       margin: 0;
+      padding-top: 38px;
       min-height: 100vh;
       display: grid;
       place-items: center;
       background: #0f1115;
       color: #f3f4f6;
-      font-family: system-ui, -apple-system, sans-serif;
+      font-family: system-ui, -apple-system, 'Segoe UI', 'Cantarell', 'Noto Sans', sans-serif;
     }
     .card {
       width: min(440px, 92vw);

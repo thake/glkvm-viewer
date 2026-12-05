@@ -6,9 +6,12 @@ const {
   DEFAULT_SHORTCUTS,
   normalizeShortcuts,
   matchesChord,
+  getChordModifierCodes,
 } = require('./shortcuts');
 const { generateCustomEdid, getDefaultEdid } = require('./edid');
 const { parseGlkvmUrl } = require('./url');
+
+const OVERLAY_CSS = fs.readFileSync(path.join(__dirname, 'overlay.css'), 'utf8');
 
 const configFile = () => path.join(app.getPath('userData'), 'config.json');
 
@@ -257,14 +260,11 @@ function createWindow() {
         event.preventDefault();
         return;
       }
-      if (
-        altTabActive &&
-        (code === 'AltLeft' ||
-          code === 'AltRight' ||
-          code === 'ControlLeft' ||
-          code === 'ControlRight')
-      ) {
-        endAltTab();
+      if (altTabActive) {
+        const releaseModifiers = getChordModifierCodes(activeShortcuts.altTabChord);
+        if (releaseModifiers.includes(code)) {
+          endAltTab();
+        }
       }
       return;
     }
@@ -275,11 +275,15 @@ function createWindow() {
     if (matchesChord(input, activeShortcuts.altTabChord, { ignoreShift: true })) {
       event.preventDefault();
       suppressedKeyUps.add(code);
+      const hasModifiers = getChordModifierCodes(activeShortcuts.altTabChord).length > 0;
       altTabActive = true;
       mainWindow.webContents.send('glkvm:shortcut', {
         action: 'alt-tab-step',
         reverse: input.shift,
       });
+      if (!hasModifiers) {
+        setTimeout(endAltTab, 60);
+      }
       return;
     }
 
@@ -364,6 +368,10 @@ function createWindow() {
     return { action: 'deny' };
   });
 
+  mainWindow.webContents.on('dom-ready', () => {
+    mainWindow.webContents.insertCSS(OVERLAY_CSS).catch(() => {});
+  });
+
   mainWindow.webContents.on(
     'did-start-navigation',
     (_event, _url, _isInPlace, isMainFrame) => {
@@ -438,21 +446,33 @@ if (gotLock) {
     return isKvmOrigin(requestingOrigin) && allowedPermissions.has(permission);
   });
 
-  ipcMain.handle('glkvm:read-clipboard', () => {
+  const isMainFrameSender = (event) => {
+    if (!mainWindow || mainWindow.isDestroyed()) return false;
+    return (
+      event.sender === mainWindow.webContents &&
+      event.senderFrame === mainWindow.webContents.mainFrame
+    );
+  };
+
+  ipcMain.handle('glkvm:read-clipboard', (event) => {
+    if (!isMainFrameSender(event)) return '';
     return clipboard.readText() || '';
   });
 
-  ipcMain.handle('glkvm:get-keymap', () => {
+  ipcMain.handle('glkvm:get-keymap', (event) => {
+    if (!isMainFrameSender(event)) return '';
     return loadConfig().keymap || '';
   });
 
-  ipcMain.handle('glkvm:save-keymap', (_event, keymap) => {
+  ipcMain.handle('glkvm:save-keymap', (event, keymap) => {
+    if (!isMainFrameSender(event)) return '';
     const clean = typeof keymap === 'string' ? keymap.trim() : '';
     saveConfig({ keymap: clean });
     return clean;
   });
 
-  ipcMain.handle('glkvm:get-shortcuts', () => {
+  ipcMain.handle('glkvm:get-shortcuts', (event) => {
+    if (!isMainFrameSender(event)) return null;
     return {
       shortcuts: activeShortcuts,
       defaults: DEFAULT_SHORTCUTS,
@@ -460,7 +480,8 @@ if (gotLock) {
     };
   });
 
-  ipcMain.handle('glkvm:save-shortcuts', (_event, nextShortcuts) => {
+  ipcMain.handle('glkvm:save-shortcuts', (event, nextShortcuts) => {
+    if (!isMainFrameSender(event)) return activeShortcuts;
     activeShortcuts = normalizeShortcuts(nextShortcuts);
     saveConfig({ shortcuts: activeShortcuts });
     if (mainWindow && !mainWindow.isDestroyed()) {
@@ -469,7 +490,8 @@ if (gotLock) {
     return activeShortcuts;
   });
 
-  ipcMain.handle('glkvm:reset-shortcuts', () => {
+  ipcMain.handle('glkvm:reset-shortcuts', (event) => {
+    if (!isMainFrameSender(event)) return activeShortcuts;
     activeShortcuts = normalizeShortcuts();
     saveConfig({ shortcuts: activeShortcuts });
     if (mainWindow && !mainWindow.isDestroyed()) {
@@ -478,45 +500,56 @@ if (gotLock) {
     return activeShortcuts;
   });
 
-  ipcMain.on('glkvm:set-shortcut-recording', (_event, recording) => {
+  ipcMain.on('glkvm:set-shortcut-recording', (event, recording) => {
+    if (!isMainFrameSender(event)) return;
     isRecordingShortcut = Boolean(recording);
   });
 
-  ipcMain.handle('glkvm:build-edid', (_event, { width, height }) => {
+  ipcMain.handle('glkvm:build-edid', (event, { width, height }) => {
+    if (!isMainFrameSender(event)) return null;
     return generateCustomEdid(width, height);
   });
 
-  ipcMain.handle('glkvm:default-edid', () => {
+  ipcMain.handle('glkvm:default-edid', (event) => {
+    if (!isMainFrameSender(event)) return null;
     return getDefaultEdid();
   });
 
-  ipcMain.handle('glkvm:get-minimal-ui', () => minimalUi);
+  ipcMain.handle('glkvm:get-minimal-ui', (event) => (isMainFrameSender(event) ? minimalUi : false));
 
-  ipcMain.handle('glkvm:toggle-minimal-ui', (_event, enable) => {
+  ipcMain.handle('glkvm:toggle-minimal-ui', (event, enable) => {
+    if (!isMainFrameSender(event)) return minimalUi;
     const next = typeof enable === 'boolean' ? enable : !minimalUi;
     return setMinimalUi(mainWindow, next);
   });
 
-  ipcMain.handle('glkvm:get-auto-fit-window', () => autoFitWindow);
+  ipcMain.handle('glkvm:get-auto-fit-window', (event) =>
+    isMainFrameSender(event) ? autoFitWindow : false
+  );
 
-  ipcMain.handle('glkvm:toggle-auto-fit-window', (_event, enable) => {
+  ipcMain.handle('glkvm:toggle-auto-fit-window', (event, enable) => {
+    if (!isMainFrameSender(event)) return autoFitWindow;
     const next = typeof enable === 'boolean' ? enable : !autoFitWindow;
     return setAutoFitWindow(mainWindow, next);
   });
 
-  ipcMain.handle('glkvm:get-auto-adapt-fullscreen', () => autoAdaptFullscreen);
+  ipcMain.handle('glkvm:get-auto-adapt-fullscreen', (event) =>
+    isMainFrameSender(event) ? autoAdaptFullscreen : false
+  );
 
-  ipcMain.handle('glkvm:toggle-auto-adapt-fullscreen', (_event, enable) => {
+  ipcMain.handle('glkvm:toggle-auto-adapt-fullscreen', (event, enable) => {
+    if (!isMainFrameSender(event)) return autoAdaptFullscreen;
     const next = typeof enable === 'boolean' ? enable : !autoAdaptFullscreen;
     return setAutoAdaptFullscreen(mainWindow, next);
   });
 
-  ipcMain.handle('glkvm:fit-window-size', (_event, { width, height }) => {
+  ipcMain.handle('glkvm:fit-window-size', (event, { width, height }) => {
+    if (!isMainFrameSender(event)) return false;
     return fitWindowToViewportSize(mainWindow, width, height);
   });
 
-  ipcMain.handle('glkvm:window-control', (_event, action) => {
-    if (!mainWindow || mainWindow.isDestroyed()) return false;
+  ipcMain.handle('glkvm:window-control', (event, action) => {
+    if (!isMainFrameSender(event)) return false;
     if (action === 'minimize') {
       mainWindow.minimize();
     } else if (action === 'toggle-maximize') {
@@ -530,8 +563,8 @@ if (gotLock) {
     return mainWindow.isMaximized();
   });
 
-  ipcMain.handle('glkvm:host-action', (_event, action) => {
-    if (!mainWindow || mainWindow.isDestroyed()) return;
+  ipcMain.handle('glkvm:host-action', (event, action) => {
+    if (!isMainFrameSender(event)) return;
     if (action === 'fullscreen') {
       toggleDomFullscreen(mainWindow);
     } else if (action === 'change-url') {
@@ -545,8 +578,8 @@ if (gotLock) {
     }
   });
 
-  ipcMain.on('glkvm:set-title', (_event, title) => {
-    if (mainWindow && !mainWindow.isDestroyed() && typeof title === 'string' && title.trim()) {
+  ipcMain.on('glkvm:set-title', (event, title) => {
+    if (isMainFrameSender(event) && typeof title === 'string' && title.trim()) {
       mainWindow.setTitle(title.trim());
     }
   });

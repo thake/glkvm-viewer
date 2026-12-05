@@ -1,7 +1,7 @@
 // Custom EDID 1.3 + CEA-861 generator based on GLKVM's native EDID template.
 // Generates a valid 256-byte EDID with a CVT Reduced Blanking (CVT-RB)
 // Detailed Timing Descriptor for any target resolution within HDMI 1.4b limits,
-// while preserving GLKVM's CEA-861 extension block (HDMI audio + fallback modes).
+// while preserving GLKVM's CEA-861 extension block (HDMI audio + VSDB).
 
 const BASE_EDID_HEX = `
   00 ff ff ff ff ff ff 00 1d 89 1c c2 8a 0e 00 00
@@ -223,7 +223,7 @@ function generateCustomEdid(rawWidth, rawHeight) {
   bytes[113] = Math.min(bytes[113], 24);
   bytes[114] = Math.max(bytes[114], 75);
   const hFreqKhz = Math.ceil(timing.pixelClockKhz / (timing.width + timing.hBlank));
-  bytes[116] = Math.max(bytes[116], hFreqKhz + 5);
+  bytes[116] = Math.min(255, Math.max(bytes[116], hFreqKhz + 5));
   const maxClock10Mhz = Math.ceil(timing.pixelClockKhz / 10000);
   bytes[117] = Math.max(bytes[117], maxClock10Mhz);
 

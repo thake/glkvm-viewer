@@ -2,7 +2,6 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 const HEADERBAR_HEIGHT = 38;
 const HEADERBAR_ID = 'glkvm-viewer-headerbar';
-const HEADERBAR_STYLE_ID = 'glkvm-viewer-csd-style';
 const ADAPT_BTN_CLASS = 'glkvm-viewer-adapt-edid-btn';
 const MINIMAL_BTN_CLASS = 'glkvm-viewer-minimal-ui-btn';
 
@@ -184,418 +183,6 @@ function getEffectiveHeaderHeight() {
   return document.fullscreenElement ? 0 : HEADERBAR_HEIGHT;
 }
 
-function ensureCsdStyles() {
-  if (document.getElementById(HEADERBAR_STYLE_ID)) return;
-  const style = document.createElement('style');
-  style.id = HEADERBAR_STYLE_ID;
-  style.textContent = `
-    :root {
-      --glkvm-bar-h: ${HEADERBAR_HEIGHT}px;
-    }
-    html.glkvm-is-fullscreen {
-      --glkvm-bar-h: 0px;
-    }
-    #${HEADERBAR_ID} {
-      position: fixed;
-      top: 0;
-      left: 0;
-      right: 0;
-      height: ${HEADERBAR_HEIGHT}px;
-      z-index: 2147483645;
-      display: grid;
-      grid-template-columns: 1fr auto 1fr;
-      align-items: center;
-      padding: 0 8px;
-      background: #242424;
-      color: #f3f4f6;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-      font-family: system-ui, -apple-system, 'Segoe UI', 'Cantarell', 'Noto Sans', sans-serif;
-      font-size: 13px;
-      user-select: none;
-      -webkit-app-region: drag;
-    }
-    html.glkvm-is-fullscreen #${HEADERBAR_ID} {
-      display: none !important;
-    }
-    #${HEADERBAR_ID} .glkvm-hb-left,
-    #${HEADERBAR_ID} .glkvm-hb-right {
-      display: flex;
-      align-items: center;
-      gap: 4px;
-    }
-    #${HEADERBAR_ID} .glkvm-hb-right {
-      justify-self: end;
-      gap: 6px;
-    }
-    #${HEADERBAR_ID} .glkvm-hb-title {
-      justify-self: center;
-      font-weight: 600;
-      font-size: 13px;
-      color: #ebebeb;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      max-width: 50vw;
-      pointer-events: none;
-    }
-    #${HEADERBAR_ID} button {
-      -webkit-app-region: no-drag;
-      border: none;
-      background: transparent;
-      color: #e5e7eb;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
-      padding: 0;
-      transition: background-color 140ms ease, color 140ms ease, opacity 140ms ease;
-    }
-    #${HEADERBAR_ID} .glkvm-hb-btn {
-      width: 28px;
-      height: 28px;
-      border-radius: 6px;
-    }
-    #${HEADERBAR_ID} .glkvm-hb-btn:hover {
-      background: rgba(255, 255, 255, 0.11);
-    }
-    #${HEADERBAR_ID} .glkvm-hb-btn.is-active {
-      background: rgba(53, 132, 228, 0.28);
-      color: #93c5fd;
-    }
-    #${HEADERBAR_ID} .glkvm-hb-winbtn {
-      width: 24px;
-      height: 24px;
-      border-radius: 50%;
-      background: rgba(255, 255, 255, 0.08);
-      color: #e5e7eb;
-    }
-    #${HEADERBAR_ID} .glkvm-hb-winbtn:hover {
-      background: rgba(255, 255, 255, 0.18);
-    }
-    #${HEADERBAR_ID} .glkvm-hb-winbtn.is-close:hover {
-      background: #e01b24;
-      color: #ffffff;
-    }
-
-    #glkvm-viewer-menu-popover {
-      position: fixed;
-      top: ${HEADERBAR_HEIGHT + 4}px;
-      left: 8px;
-      z-index: 2147483647;
-      min-width: 255px;
-      max-height: calc(100vh - 56px);
-      overflow-y: auto;
-      padding: 6px;
-      border-radius: 10px;
-      background: #2b2b2b;
-      color: #f3f4f6;
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.52);
-      font-family: system-ui, -apple-system, 'Segoe UI', 'Cantarell', 'Noto Sans', sans-serif;
-      font-size: 13px;
-      display: none;
-    }
-    #glkvm-viewer-menu-popover.is-fullscreen-anchor {
-      top: 48px;
-      left: 50%;
-      transform: translateX(-50%);
-    }
-    #glkvm-viewer-menu-popover.is-open {
-      display: block;
-    }
-    #glkvm-viewer-menu-popover .glkvm-menu-section {
-      padding: 5px 10px 3px;
-      font-size: 10.5px;
-      font-weight: 600;
-      letter-spacing: 0.06em;
-      text-transform: uppercase;
-      color: #9ca3af;
-    }
-    #glkvm-viewer-menu-popover .glkvm-menu-item {
-      width: 100%;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 14px;
-      padding: 7px 10px;
-      border: none;
-      border-radius: 6px;
-      background: transparent;
-      color: #f3f4f6;
-      font-size: 13px;
-      text-align: left;
-      cursor: pointer;
-    }
-    #glkvm-viewer-menu-popover .glkvm-menu-item:hover {
-      background: rgba(255, 255, 255, 0.1);
-    }
-    #glkvm-viewer-menu-popover .glkvm-menu-label {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-    }
-    #glkvm-viewer-menu-popover .glkvm-menu-check {
-      width: 14px;
-      display: inline-block;
-      color: #60a5fa;
-      font-weight: 700;
-    }
-    #glkvm-viewer-menu-popover .glkvm-menu-accel {
-      font-size: 11px;
-      color: #9ca3af;
-    }
-    #glkvm-viewer-menu-popover .glkvm-menu-sep {
-      height: 1px;
-      margin: 5px 4px;
-      background: rgba(255, 255, 255, 0.1);
-    }
-
-    /* Offset GLKVM app below the GNOME HeaderBar */
-    html.glkvm-has-headerbar #app {
-      padding-top: var(--glkvm-bar-h) !important;
-      height: 100vh !important;
-      box-sizing: border-box !important;
-    }
-    html.glkvm-has-headerbar .layout-content {
-      height: calc(100vh - var(--glkvm-bar-h) - 50px) !important;
-    }
-
-    /* Minimal UI: hide GLKVM web chrome and reclaim 100% of remaining space.
-       Keep .header-box off-layer (not display:none) so Ant Design dropdown triggers
-       retain valid bounding boxes directly beneath the GNOME HeaderBar. */
-    html.glkvm-minimal-ui .header-box {
-      position: fixed !important;
-      top: 0 !important;
-      left: 0 !important;
-      right: 0 !important;
-      height: var(--glkvm-bar-h) !important;
-      opacity: 0 !important;
-      pointer-events: none !important;
-      overflow: hidden !important;
-      z-index: -1 !important;
-      border: none !important;
-    }
-    html.glkvm-minimal-ui .un-collapse-triangle,
-    html.glkvm-minimal-ui .kvm-video-info {
-      display: none !important;
-    }
-    html.glkvm-minimal-ui .layout-content,
-    html.glkvm-minimal-ui .kvm-page,
-    html.glkvm-minimal-ui .player-outer {
-      height: calc(100vh - var(--glkvm-bar-h)) !important;
-      max-height: calc(100vh - var(--glkvm-bar-h)) !important;
-    }
-
-    /* Fullscreen + Minimal UI top-edge reveal pill */
-    #glkvm-fs-edge-trigger {
-      position: fixed;
-      top: 0;
-      left: 50%;
-      transform: translateX(-50%);
-      width: 260px;
-      height: 8px;
-      z-index: 2147483645;
-      display: none;
-    }
-    html.glkvm-is-fullscreen.glkvm-minimal-ui #glkvm-fs-edge-trigger {
-      display: block;
-    }
-    #glkvm-fs-floating-bar {
-      position: fixed;
-      top: 10px;
-      left: 50%;
-      transform: translate(-50%, -64px);
-      z-index: 2147483646;
-      display: none;
-      align-items: center;
-      gap: 6px;
-      padding: 5px 8px;
-      border-radius: 999px;
-      background: rgba(32, 32, 36, 0.9);
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.48);
-      font-family: system-ui, -apple-system, 'Segoe UI', 'Cantarell', 'Noto Sans', sans-serif;
-      font-size: 12px;
-      color: #f3f4f6;
-      opacity: 0;
-      pointer-events: none;
-      transition: transform 160ms ease, opacity 160ms ease;
-    }
-    html.glkvm-is-fullscreen.glkvm-minimal-ui #glkvm-fs-floating-bar {
-      display: inline-flex;
-    }
-    html.glkvm-is-fullscreen.glkvm-minimal-ui #glkvm-fs-floating-bar.is-visible {
-      transform: translate(-50%, 0);
-      opacity: 1;
-      pointer-events: auto;
-    }
-    #glkvm-fs-floating-bar button {
-      border: none;
-      border-radius: 999px;
-      padding: 4px 10px;
-      background: rgba(255, 255, 255, 0.08);
-      color: #f3f4f6;
-      font-size: 12px;
-      font-weight: 500;
-      cursor: pointer;
-      transition: background-color 140ms ease;
-    }
-    #glkvm-fs-floating-bar button:hover {
-      background: rgba(53, 132, 228, 0.85);
-      color: #ffffff;
-    }
-
-    /* Viewer Shortcuts & Settings Modal */
-    #glkvm-settings-backdrop {
-      position: fixed;
-      inset: 0;
-      z-index: 2147483647;
-      background: rgba(0, 0, 0, 0.62);
-      display: none;
-      align-items: center;
-      justify-content: center;
-      font-family: system-ui, -apple-system, 'Segoe UI', 'Cantarell', 'Noto Sans', sans-serif;
-    }
-    #glkvm-settings-backdrop.is-open {
-      display: flex;
-    }
-    #glkvm-settings-dialog {
-      width: min(560px, 92vw);
-      max-height: min(82vh, 720px);
-      display: flex;
-      flex-direction: column;
-      border-radius: 12px;
-      background: #242424;
-      color: #f3f4f6;
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
-      overflow: hidden;
-    }
-    #glkvm-settings-dialog .glkvm-sd-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 14px 18px;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-      font-size: 15px;
-      font-weight: 600;
-    }
-    #glkvm-settings-dialog .glkvm-sd-close {
-      width: 26px;
-      height: 26px;
-      border-radius: 50%;
-      border: none;
-      background: rgba(255, 255, 255, 0.08);
-      color: #e5e7eb;
-      cursor: pointer;
-      font-size: 14px;
-    }
-    #glkvm-settings-dialog .glkvm-sd-close:hover {
-      background: rgba(255, 255, 255, 0.18);
-    }
-    #glkvm-settings-dialog .glkvm-sd-body {
-      padding: 12px 18px 16px;
-      overflow-y: auto;
-      display: flex;
-      flex-direction: column;
-      gap: 14px;
-    }
-    #glkvm-settings-dialog .glkvm-sd-section {
-      font-size: 11px;
-      font-weight: 600;
-      letter-spacing: 0.06em;
-      text-transform: uppercase;
-      color: #9ca3af;
-      margin-bottom: 6px;
-    }
-    #glkvm-settings-dialog .glkvm-sd-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      padding: 6px 0;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.05);
-      font-size: 13px;
-    }
-    #glkvm-settings-dialog .glkvm-sd-keybtn {
-      min-width: 156px;
-      padding: 5px 10px;
-      border-radius: 6px;
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      background: #1a1a1d;
-      color: #e5e7eb;
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 12px;
-      cursor: pointer;
-      text-align: center;
-      transition: border-color 140ms ease, background-color 140ms ease;
-    }
-    #glkvm-settings-dialog .glkvm-sd-keybtn:hover {
-      border-color: rgba(96, 165, 250, 0.7);
-    }
-    #glkvm-settings-dialog .glkvm-sd-keybtn.is-recording {
-      border-color: #3b82f6;
-      background: rgba(37, 99, 235, 0.25);
-      color: #93c5fd;
-    }
-    #glkvm-settings-dialog .glkvm-sd-keybtn.is-conflict {
-      border-color: #f87171;
-      color: #fca5a5;
-    }
-    #glkvm-settings-dialog select {
-      padding: 5px 10px;
-      border-radius: 6px;
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      background: #1a1a1d;
-      color: #e5e7eb;
-      font-size: 13px;
-    }
-    #glkvm-settings-dialog .glkvm-sd-warn {
-      font-size: 12px;
-      color: #fca5a5;
-      min-height: 16px;
-    }
-    #glkvm-settings-dialog .glkvm-sd-foot {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 12px 18px;
-      border-top: 1px solid rgba(255, 255, 255, 0.08);
-      gap: 8px;
-    }
-    #glkvm-settings-dialog .glkvm-sd-actions {
-      display: flex;
-      gap: 8px;
-    }
-    #glkvm-settings-dialog .glkvm-sd-btn {
-      padding: 6px 14px;
-      border-radius: 7px;
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      background: rgba(255, 255, 255, 0.08);
-      color: #f3f4f6;
-      font-size: 13px;
-      font-weight: 500;
-      cursor: pointer;
-    }
-    #glkvm-settings-dialog .glkvm-sd-btn:hover {
-      background: rgba(255, 255, 255, 0.15);
-    }
-    #glkvm-settings-dialog .glkvm-sd-btn.is-primary {
-      background: #2563eb;
-      border-color: #2563eb;
-      color: #ffffff;
-    }
-    #glkvm-settings-dialog .glkvm-sd-btn.is-primary:hover {
-      background: #1d4ed8;
-    }
-    #glkvm-settings-dialog .glkvm-sd-btn:disabled {
-      opacity: 0.45;
-      cursor: not-allowed;
-    }
-  `;
-  (document.head || document.documentElement).appendChild(style);
-}
-
 function closeMenu() {
   if (menuPopoverEl) {
     menuPopoverEl.classList.remove('is-open', 'is-fullscreen-anchor');
@@ -658,7 +245,6 @@ function updateMinimalUiIndicators() {
 
 function ensureHeaderBar() {
   if (!document.body || document.getElementById(HEADERBAR_ID)) return;
-  ensureCsdStyles();
   if (!isSetupPage()) {
     document.documentElement.classList.add('glkvm-has-headerbar');
   }
@@ -1136,7 +722,6 @@ function attachVideoContainerObserver() {
 
 function applyMinimalUi(active, notify = true) {
   minimalUiActive = Boolean(active);
-  ensureCsdStyles();
   document.documentElement.classList.toggle('glkvm-minimal-ui', minimalUiActive);
   updateMinimalUiIndicators();
 
@@ -1465,16 +1050,19 @@ async function fetchCurrentEdid() {
 
 let preFullscreenEdid = null;
 let fsAdaptTimer = null;
+let fsTransitionSeq = 0;
 
 async function handleFullscreenAutoAdapt(isFs) {
   if (!autoAdaptFullscreenEnabled || isSetupPage()) return;
   clearTimeout(fsAdaptTimer);
+  const seq = ++fsTransitionSeq;
 
   if (isFs) {
     // Capture current EDID right as fullscreen starts so we can restore it on exit.
     const saved = await fetchCurrentEdid().catch(() => null);
+    if (seq !== fsTransitionSeq) return;
     fsAdaptTimer = setTimeout(async () => {
-      if (!document.fullscreenElement || !autoAdaptFullscreenEnabled || edidBusy) return;
+      if (seq !== fsTransitionSeq || !document.fullscreenElement || !autoAdaptFullscreenEnabled || edidBusy) return;
       const dpr = window.devicePixelRatio || 1;
       const targetWidth = Math.round(window.innerWidth * dpr);
       const targetHeight = Math.round(window.innerHeight * dpr);
@@ -1504,7 +1092,7 @@ async function handleFullscreenAutoAdapt(isFs) {
     const toRestore = preFullscreenEdid;
     preFullscreenEdid = null;
     fsAdaptTimer = setTimeout(async () => {
-      if (document.fullscreenElement || !autoAdaptFullscreenEnabled || edidBusy) return;
+      if (seq !== fsTransitionSeq || document.fullscreenElement || !autoAdaptFullscreenEnabled || edidBusy) return;
       edidBusy = true;
       setAdaptButtonLoading(true);
       try {
@@ -1695,11 +1283,6 @@ function formatChordLabel(chord) {
   return parts.join('+');
 }
 
-function chordSignature(chord) {
-  if (!chord || !chord.code) return '';
-  return `${Boolean(chord.control)}:${Boolean(chord.alt)}:${Boolean(chord.shift)}:${Boolean(chord.meta)}:${chord.code}`;
-}
-
 function syncMenuShortcutLabels(shortcuts) {
   currentShortcuts = shortcuts || currentShortcuts;
   if (!currentShortcuts || !currentShortcuts.host) return;
@@ -1724,7 +1307,6 @@ function closeShortcutsDialog() {
 
 async function openShortcutsDialog() {
   if (isSetupPage() || !document.body) return;
-  ensureCsdStyles();
 
   const [{ shortcuts, hostActions }, currentKeymap] = await Promise.all([
     ipcRenderer.invoke('glkvm:get-shortcuts'),
@@ -1799,16 +1381,35 @@ async function openShortcutsDialog() {
   const keyButtons = [];
   let saveBtnRef = null;
 
+  const chordsConflictLocal = (a, b, aIgnoreShift, bIgnoreShift) => {
+    if (!a || !b || !a.code || !b.code) return false;
+    if (a.code !== b.code) return false;
+    if (Boolean(a.control) !== Boolean(b.control)) return false;
+    if (Boolean(a.alt) !== Boolean(b.alt)) return false;
+    if (Boolean(a.meta) !== Boolean(b.meta)) return false;
+    if (aIgnoreShift || bIgnoreShift) return true;
+    return Boolean(a.shift) === Boolean(b.shift);
+  };
+
   const refreshConflicts = () => {
-    const counts = new Map();
-    for (const entry of keyButtons) {
-      const sig = chordSignature(entry.getChord());
-      counts.set(sig, (counts.get(sig) || 0) + 1);
-    }
     let hasConflict = false;
-    for (const entry of keyButtons) {
-      const conflict = (counts.get(chordSignature(entry.getChord())) || 0) > 1;
-      entry.btn.classList.toggle('is-conflict', conflict);
+    for (let i = 0; i < keyButtons.length; i++) {
+      let conflict = false;
+      for (let j = 0; j < keyButtons.length; j++) {
+        if (i === j) continue;
+        if (
+          chordsConflictLocal(
+            keyButtons[i].getChord(),
+            keyButtons[j].getChord(),
+            keyButtons[i].ignoreShift,
+            keyButtons[j].ignoreShift
+          )
+        ) {
+          conflict = true;
+          break;
+        }
+      }
+      keyButtons[i].btn.classList.toggle('is-conflict', conflict);
       if (conflict) hasConflict = true;
     }
     warnEl.textContent = hasConflict
@@ -1819,7 +1420,7 @@ async function openShortcutsDialog() {
     }
   };
 
-  const addShortcutRow = (parent, label, getChord, setChord) => {
+  const addShortcutRow = (parent, label, getChord, setChord, { ignoreShift = false } = {}) => {
     const row = document.createElement('div');
     row.className = 'glkvm-sd-row';
     const lbl = document.createElement('span');
@@ -1829,7 +1430,7 @@ async function openShortcutsDialog() {
     btn.className = 'glkvm-sd-keybtn';
     btn.textContent = formatChordLabel(getChord());
 
-    const entry = { btn, getChord };
+    const entry = { btn, getChord, ignoreShift };
     keyButtons.push(entry);
 
     btn.addEventListener('click', () => {
@@ -1899,7 +1500,8 @@ async function openShortcutsDialog() {
     () => draft.altTabChord,
     (c) => {
       draft.altTabChord = c;
-    }
+    },
+    { ignoreShift: true }
   );
   for (const rule of draft.oneShot) {
     addShortcutRow(
@@ -1999,22 +1601,22 @@ if (isSetupPage()) {
     retryConnection: () => ipcRenderer.invoke('glkvm:retry-connection'),
     openSetup: () => ipcRenderer.invoke('glkvm:open-setup'),
   });
+} else {
+  contextBridge.exposeInMainWorld('glkvmHost', {
+    adaptResolution() {
+      return adaptResolutionToWindow();
+    },
+    toggleMinimalUi(enable) {
+      return ipcRenderer.invoke('glkvm:toggle-minimal-ui', enable);
+    },
+    sendShortcut(keys, label) {
+      handleShortcut({ action: 'one-shot', keys, label });
+    },
+    onShortcut(callback) {
+      if (typeof callback !== 'function') return () => {};
+      const listener = (_event, payload) => callback(payload);
+      ipcRenderer.on('glkvm:shortcut', listener);
+      return () => ipcRenderer.removeListener('glkvm:shortcut', listener);
+    },
+  });
 }
-
-contextBridge.exposeInMainWorld('glkvmHost', {
-  adaptResolution() {
-    return adaptResolutionToWindow();
-  },
-  toggleMinimalUi(enable) {
-    return ipcRenderer.invoke('glkvm:toggle-minimal-ui', enable);
-  },
-  sendShortcut(keys, label) {
-    handleShortcut({ action: 'one-shot', keys, label });
-  },
-  onShortcut(callback) {
-    if (typeof callback !== 'function') return () => {};
-    const listener = (_event, payload) => callback(payload);
-    ipcRenderer.on('glkvm:shortcut', listener);
-    return () => ipcRenderer.removeListener('glkvm:shortcut', listener);
-  },
-});

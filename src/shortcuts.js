@@ -130,10 +130,32 @@ function formatChord(chord) {
   return parts.join('+');
 }
 
+function getChordModifierCodes(chord) {
+  if (!chord) return [];
+  const codes = [];
+  if (chord.control) codes.push('ControlLeft', 'ControlRight');
+  if (chord.alt) codes.push('AltLeft', 'AltRight');
+  if (chord.shift) codes.push('ShiftLeft', 'ShiftRight');
+  if (chord.meta) codes.push('MetaLeft', 'MetaRight');
+  return codes;
+}
+
+function chordsConflict(a, b, { aIgnoreShift = false, bIgnoreShift = false } = {}) {
+  if (!a || !b || !a.code || !b.code) return false;
+  if (a.code !== b.code) return false;
+  if (Boolean(a.control) !== Boolean(b.control)) return false;
+  if (Boolean(a.alt) !== Boolean(b.alt)) return false;
+  if (Boolean(a.meta) !== Boolean(b.meta)) return false;
+  if (aIgnoreShift || bIgnoreShift) return true;
+  return Boolean(a.shift) === Boolean(b.shift);
+}
+
 module.exports = {
   HOST_ACTIONS,
   DEFAULT_SHORTCUTS,
   normalizeShortcuts,
   matchesChord,
   formatChord,
+  getChordModifierCodes,
+  chordsConflict,
 };
