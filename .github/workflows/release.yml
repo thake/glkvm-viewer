@@ -18,16 +18,16 @@ jobs:
       matrix:
         include:
           - os: ubuntu-latest
-            build_cmd: npm run dist:linux
+            build_cmd: npx electron-builder --linux AppImage deb --publish never
             artifact_glob: |
               dist/*.AppImage
               dist/*.deb
           - os: windows-latest
-            build_cmd: npx electron-builder --win nsis
+            build_cmd: npx electron-builder --win nsis --publish never
             artifact_glob: |
               dist/*.exe
           - os: macos-latest
-            build_cmd: npx electron-builder --mac dmg
+            build_cmd: npx electron-builder --mac dmg --publish never
             artifact_glob: |
               dist/*.dmg
 
