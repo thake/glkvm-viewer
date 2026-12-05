@@ -5,6 +5,18 @@
   "homepage": "https://github.com/thake/glkvm-viewer",
   "author": "Thorsten Hake <mail@thorsten-hake.com>",
   "license": "MIT",
+  "keywords": [
+    "glkvm",
+    "ip-kvm",
+    "kvm",
+    "gl-inet",
+    "comet",
+    "electron",
+    "wayland",
+    "edid",
+    "remote-desktop",
+    "desktop-app"
+  ],
   "desktopName": "glkvm-viewer.desktop",
   "main": "src/main.js",
   "scripts": {
