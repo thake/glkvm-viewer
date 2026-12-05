@@ -1,0 +1,571 @@
+const { app, BrowserWindow, clipboard, ipcMain, Menu, screen, session, shell } = require('electron');
+const fs = require('node:fs');
+const path = require('node:path');
+const {
+  HOST_ACTIONS,
+  DEFAULT_SHORTCUTS,
+  normalizeShortcuts,
+  matchesChord,
+  formatChord,
+} = require('./shortcuts');
+const { generateCustomEdid, getDefaultEdid } = require('./edid');
+const { parseGlkvmUrl } = require('./url');
+
+const configFile = () => path.join(app.getPath('userData'), 'config.json');
+
+function loadConfig() {
+  try {
+    return JSON.parse(fs.readFileSync(configFile(), 'utf8')) || {};
+  } catch {
+    return {};
+  }
+}
+
+function saveConfig(next) {
+  const merged = { ...loadConfig(), ...next };
+  fs.mkdirSync(path.dirname(configFile()), { recursive: true });
+  fs.writeFileSync(configFile(), JSON.stringify(merged, null, 2) + '\n', 'utf8');
+}
+
+function resolveInitialTargetUrl() {
+  const urlArg = process.argv.find((arg) => arg.startsWith('--url='));
+  if (urlArg) return parseGlkvmUrl(urlArg.slice('--url='.length));
+  if (process.env.GLKVM_URL) return parseGlkvmUrl(process.env.GLKVM_URL);
+  return parseGlkvmUrl(loadConfig().url);
+}
+
+let targetUrl = null;
+
+// Enable automatic Wayland/X11 platform selection on Linux (GNOME, KDE, Sway, Hyprland, X11).
+if (process.platform === 'linux') {
+  app.commandLine.appendSwitch('ozone-platform-hint', process.env.GLKVM_PLATFORM || 'auto');
+}
+
+// Single-instance lock so re-launching from the GNOME dock focuses the existing window.
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) {
+  app.quit();
+}
+
+const stateFile = () => path.join(app.getPath('userData'), 'window-state.json');
+
+function loadWindowState() {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(stateFile(), 'utf8'));
+    if (typeof parsed.width === 'number' && typeof parsed.height === 'number') {
+      return parsed;
+    }
+  } catch {
+    // First launch or unreadable state file.
+  }
+  return { width: 1280, height: 800, isMaximized: false };
+}
+
+function saveWindowState(win) {
+  if (win.isDestroyed()) return;
+  const isMaximized = win.isMaximized();
+  const bounds = isMaximized ? win.getNormalBounds() : win.getBounds();
+  try {
+    fs.writeFileSync(
+      stateFile(),
+      JSON.stringify({ ...bounds, isMaximized }, null, 2),
+      'utf8'
+    );
+  } catch {
+    // Ignore persistence errors.
+  }
+}
+
+// Accept self-signed TLS certificates ONLY for the configured GLKVM host.
+app.on('certificate-error', (event, _webContents, url, _error, _certificate, callback) => {
+  if (!targetUrl) {
+    callback(false);
+    return;
+  }
+  try {
+    const parsed = new URL(url);
+    if (parsed.host === targetUrl.host) {
+      event.preventDefault();
+      callback(true);
+      return;
+    }
+  } catch {
+    // Invalid URL; fall through and reject.
+  }
+  callback(false);
+});
+
+let mainWindow = null;
+let minimalUi = true;
+let autoFitWindow = true;
+let autoAdaptFullscreen = true;
+let activeShortcuts = normalizeShortcuts();
+let isRecordingShortcut = false;
+
+function setMinimalUi(win, enable) {
+  minimalUi = Boolean(enable);
+  saveConfig({ minimalUi });
+  if (win && !win.isDestroyed()) {
+    win.webContents.send('glkvm:minimal-ui-changed', minimalUi);
+  }
+  return minimalUi;
+}
+
+function setAutoFitWindow(win, enable) {
+  autoFitWindow = Boolean(enable);
+  saveConfig({ autoFitWindow });
+  if (win && !win.isDestroyed()) {
+    win.webContents.send('glkvm:auto-fit-changed', autoFitWindow);
+  }
+  return autoFitWindow;
+}
+
+function setAutoAdaptFullscreen(win, enable) {
+  autoAdaptFullscreen = Boolean(enable);
+  saveConfig({ autoAdaptFullscreen });
+  if (win && !win.isDestroyed()) {
+    win.webContents.send('glkvm:auto-adapt-fs-changed', autoAdaptFullscreen);
+  }
+  return autoAdaptFullscreen;
+}
+
+function fitWindowToViewportSize(win, targetContentWidth, targetContentHeight) {
+  if (!win || win.isDestroyed() || !autoFitWindow) return false;
+  if (win.isFullScreen() || win.isMaximized()) return false;
+
+  const display = screen.getDisplayMatching(win.getBounds());
+  const maxW = display.workAreaSize.width;
+  const maxH = display.workAreaSize.height;
+
+  const nextW = Math.max(640, Math.min(maxW, Math.round(targetContentWidth)));
+  const nextH = Math.max(400, Math.min(maxH, Math.round(targetContentHeight)));
+  const [curW, curH] = win.getContentSize();
+  if (curW === nextW && curH === nextH) return false;
+
+  win.setContentSize(nextW, nextH);
+  return true;
+}
+
+function toggleDomFullscreen(win) {
+  // Using executeJavaScript with userGesture=true ensures HTML5 Fullscreen
+  // succeeds so Chromium activates navigator.keyboard.lock() (Wayland shortcut inhibit).
+  win.webContents
+    .executeJavaScript(
+      `(async () => {
+        if (document.fullscreenElement) {
+          await document.exitFullscreen();
+        } else {
+          await document.documentElement.requestFullscreen();
+        }
+      })()`,
+      true
+    )
+    .catch(() => {
+      win.setFullScreen(!win.isFullScreen());
+    });
+}
+
+function createWindow() {
+  const state = loadWindowState();
+
+  // Remove the default Electron menu so accelerators like Ctrl+W / Ctrl+R / Alt+Left
+  // are never intercepted by Electron and pass straight through to the remote KVM.
+  Menu.setApplicationMenu(null);
+
+  mainWindow = new BrowserWindow({
+    x: state.x,
+    y: state.y,
+    width: state.width,
+    height: state.height,
+    minWidth: 640,
+    minHeight: 400,
+    title: 'GLKVM Viewer',
+    frame: false,
+    backgroundColor: '#0f1115',
+    autoHideMenuBar: true,
+    icon: path.join(__dirname, '..', 'assets', 'icon.png'),
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+
+  mainWindow.on('maximize', () => {
+    mainWindow.webContents.send('glkvm:window-maximized', true);
+  });
+  mainWindow.on('unmaximize', () => {
+    mainWindow.webContents.send('glkvm:window-maximized', false);
+  });
+
+  if (state.isMaximized) {
+    mainWindow.maximize();
+  }
+
+  let saveTimer = null;
+  const scheduleSave = () => {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => saveWindowState(mainWindow), 250);
+  };
+  mainWindow.on('resize', scheduleSave);
+  mainWindow.on('move', scheduleSave);
+  mainWindow.on('close', () => saveWindowState(mainWindow));
+
+  let altTabActive = false;
+  const suppressedKeyUps = new Set();
+
+  const endAltTab = () => {
+    if (!altTabActive) return;
+    altTabActive = false;
+    if (!mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('glkvm:shortcut', { action: 'alt-tab-end' });
+    }
+  };
+
+  mainWindow.on('blur', endAltTab);
+
+  // Intercept host-only escape chords and windowed-mode remote shortcut forwarders.
+  mainWindow.webContents.on('before-input-event', (event, input) => {
+    if (isRecordingShortcut) return;
+
+    const code = input.code;
+
+    if (input.type === 'keyUp') {
+      if (suppressedKeyUps.has(code)) {
+        suppressedKeyUps.delete(code);
+        event.preventDefault();
+        return;
+      }
+      if (
+        altTabActive &&
+        (code === 'AltLeft' ||
+          code === 'AltRight' ||
+          code === 'ControlLeft' ||
+          code === 'ControlRight')
+      ) {
+        endAltTab();
+      }
+      return;
+    }
+
+    if (input.type !== 'keyDown') return;
+
+    // 1. Stateful windowed Alt+Tab switcher (Shift reverses direction).
+    if (matchesChord(input, activeShortcuts.altTabChord, { ignoreShift: true })) {
+      event.preventDefault();
+      suppressedKeyUps.add(code);
+      altTabActive = true;
+      mainWindow.webContents.send('glkvm:shortcut', {
+        action: 'alt-tab-step',
+        reverse: input.shift,
+      });
+      return;
+    }
+
+    // 2. Host-only app controls.
+    const host = activeShortcuts.host;
+    if (matchesChord(input, host.toggleFullscreen)) {
+      event.preventDefault();
+      suppressedKeyUps.add(code);
+      toggleDomFullscreen(mainWindow);
+      return;
+    }
+    if (matchesChord(input, host.toggleMinimalUi)) {
+      event.preventDefault();
+      suppressedKeyUps.add(code);
+      setMinimalUi(mainWindow, !minimalUi);
+      return;
+    }
+    if (matchesChord(input, host.adaptResolution)) {
+      event.preventDefault();
+      suppressedKeyUps.add(code);
+      mainWindow.webContents.send('glkvm:adapt-resolution');
+      return;
+    }
+    if (matchesChord(input, host.pasteClipboard)) {
+      event.preventDefault();
+      suppressedKeyUps.add(code);
+      mainWindow.webContents.send('glkvm:paste-clipboard');
+      return;
+    }
+    if (matchesChord(input, host.changeUrl)) {
+      event.preventDefault();
+      suppressedKeyUps.add(code);
+      mainWindow.loadFile(path.join(__dirname, 'setup.html'));
+      return;
+    }
+    if (matchesChord(input, host.quit)) {
+      event.preventDefault();
+      app.quit();
+      return;
+    }
+    if (matchesChord(input, host.reload)) {
+      event.preventDefault();
+      suppressedKeyUps.add(code);
+      mainWindow.webContents.reloadIgnoringCache();
+      return;
+    }
+    if (matchesChord(input, host.toggleDevTools)) {
+      event.preventDefault();
+      suppressedKeyUps.add(code);
+      mainWindow.webContents.toggleDevTools();
+      return;
+    }
+
+    // 3. One-shot forwarded remote shortcuts (Super, Alt+F4, Ctrl+Alt+Del).
+    for (const rule of activeShortcuts.oneShot) {
+      if (matchesChord(input, rule.match)) {
+        event.preventDefault();
+        suppressedKeyUps.add(code);
+        mainWindow.webContents.send('glkvm:shortcut', {
+          action: 'one-shot',
+          label: rule.label,
+          keys: rule.keys,
+        });
+        return;
+      }
+    }
+  });
+
+  // Open external links in the host browser instead of spawning stray Electron windows.
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    try {
+      if (targetUrl && new URL(url).origin === targetUrl.origin) {
+        return { action: 'allow' };
+      }
+    } catch {
+      // Fall through to deny.
+    }
+    shell.openExternal(url);
+    return { action: 'deny' };
+  });
+
+  mainWindow.webContents.on(
+    'did-fail-load',
+    (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
+      if (!isMainFrame || errorCode === -3) return; // Ignore subresources & normal aborts.
+      if (validatedURL && validatedURL.startsWith('file://')) return;
+      mainWindow.loadFile(path.join(__dirname, 'offline.html'), {
+        query: {
+          url: validatedURL || (targetUrl ? targetUrl.toString() : ''),
+          error: `${errorDescription || 'Connection failed'} (${errorCode})`,
+        },
+      });
+    }
+  );
+
+  if (targetUrl) {
+    mainWindow.loadURL(targetUrl.toString());
+  } else {
+    mainWindow.loadFile(path.join(__dirname, 'setup.html'));
+  }
+}
+
+app.on('second-instance', () => {
+  if (!mainWindow) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.focus();
+});
+
+app.whenReady().then(() => {
+  const allowedPermissions = new Set([
+    'clipboard-read',
+    'clipboard-sanitized-write',
+    'fullscreen',
+    'keyboardLock',
+    'media',
+    'mediaKeySystem',
+    'notifications',
+    'pointerLock',
+    'window-management',
+  ]);
+
+  const cfg = loadConfig();
+  targetUrl = resolveInitialTargetUrl();
+  minimalUi = cfg.minimalUi !== false;
+  autoFitWindow = cfg.autoFitWindow !== false;
+  autoAdaptFullscreen = cfg.autoAdaptFullscreen !== false;
+  activeShortcuts = normalizeShortcuts(cfg.shortcuts);
+
+  const isKvmOrigin = (requestingOrigin) => {
+    if (!targetUrl) return false;
+    try {
+      return new URL(requestingOrigin).origin === targetUrl.origin;
+    } catch {
+      return false;
+    }
+  };
+
+  session.defaultSession.setPermissionRequestHandler((webContents, permission, callback) => {
+    callback(isKvmOrigin(webContents.getURL()) && allowedPermissions.has(permission));
+  });
+
+  session.defaultSession.setPermissionCheckHandler((_webContents, permission, requestingOrigin) => {
+    return isKvmOrigin(requestingOrigin) && allowedPermissions.has(permission);
+  });
+
+  ipcMain.handle('glkvm:read-clipboard', () => {
+    return clipboard.readText() || '';
+  });
+
+  ipcMain.handle('glkvm:get-keymap', () => {
+    return loadConfig().keymap || '';
+  });
+
+  ipcMain.handle('glkvm:save-keymap', (_event, keymap) => {
+    const clean = typeof keymap === 'string' ? keymap.trim() : '';
+    saveConfig({ keymap: clean });
+    return clean;
+  });
+
+  ipcMain.handle('glkvm:get-shortcuts', () => {
+    return {
+      shortcuts: activeShortcuts,
+      defaults: DEFAULT_SHORTCUTS,
+      hostActions: HOST_ACTIONS,
+    };
+  });
+
+  ipcMain.handle('glkvm:save-shortcuts', (_event, nextShortcuts) => {
+    activeShortcuts = normalizeShortcuts(nextShortcuts);
+    saveConfig({ shortcuts: activeShortcuts });
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('glkvm:shortcuts-changed', activeShortcuts);
+    }
+    return activeShortcuts;
+  });
+
+  ipcMain.handle('glkvm:reset-shortcuts', () => {
+    activeShortcuts = normalizeShortcuts();
+    saveConfig({ shortcuts: activeShortcuts });
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('glkvm:shortcuts-changed', activeShortcuts);
+    }
+    return activeShortcuts;
+  });
+
+  ipcMain.on('glkvm:set-shortcut-recording', (_event, recording) => {
+    isRecordingShortcut = Boolean(recording);
+  });
+
+  ipcMain.handle('glkvm:build-edid', (_event, { width, height }) => {
+    return generateCustomEdid(width, height);
+  });
+
+  ipcMain.handle('glkvm:default-edid', () => {
+    return getDefaultEdid();
+  });
+
+  ipcMain.handle('glkvm:get-minimal-ui', () => minimalUi);
+
+  ipcMain.handle('glkvm:toggle-minimal-ui', (_event, enable) => {
+    const next = typeof enable === 'boolean' ? enable : !minimalUi;
+    return setMinimalUi(mainWindow, next);
+  });
+
+  ipcMain.handle('glkvm:get-auto-fit-window', () => autoFitWindow);
+
+  ipcMain.handle('glkvm:toggle-auto-fit-window', (_event, enable) => {
+    const next = typeof enable === 'boolean' ? enable : !autoFitWindow;
+    return setAutoFitWindow(mainWindow, next);
+  });
+
+  ipcMain.handle('glkvm:get-auto-adapt-fullscreen', () => autoAdaptFullscreen);
+
+  ipcMain.handle('glkvm:toggle-auto-adapt-fullscreen', (_event, enable) => {
+    const next = typeof enable === 'boolean' ? enable : !autoAdaptFullscreen;
+    return setAutoAdaptFullscreen(mainWindow, next);
+  });
+
+  ipcMain.handle('glkvm:fit-window-size', (_event, { width, height }) => {
+    return fitWindowToViewportSize(mainWindow, width, height);
+  });
+
+  ipcMain.handle('glkvm:window-control', (_event, action) => {
+    if (!mainWindow || mainWindow.isDestroyed()) return false;
+    if (action === 'minimize') {
+      mainWindow.minimize();
+    } else if (action === 'toggle-maximize') {
+      if (mainWindow.isMaximized()) mainWindow.unmaximize();
+      else mainWindow.maximize();
+    } else if (action === 'close') {
+      mainWindow.close();
+    } else if (action === 'is-maximized') {
+      return mainWindow.isMaximized();
+    }
+    return mainWindow.isMaximized();
+  });
+
+  ipcMain.handle('glkvm:host-action', (_event, action) => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (action === 'fullscreen') {
+      toggleDomFullscreen(mainWindow);
+    } else if (action === 'change-url') {
+      mainWindow.loadFile(path.join(__dirname, 'setup.html'));
+    } else if (action === 'reload') {
+      mainWindow.webContents.reloadIgnoringCache();
+    } else if (action === 'devtools') {
+      mainWindow.webContents.toggleDevTools();
+    } else if (action === 'quit') {
+      app.quit();
+    }
+  });
+
+  ipcMain.on('glkvm:set-title', (_event, title) => {
+    if (mainWindow && !mainWindow.isDestroyed() && typeof title === 'string' && title.trim()) {
+      mainWindow.setTitle(title.trim());
+    }
+  });
+
+  ipcMain.handle('glkvm:get-config-url', (event) => {
+    if (!event.senderFrame?.url.startsWith('file://')) return '';
+    return targetUrl ? targetUrl.toString() : loadConfig().url || '';
+  });
+
+  ipcMain.handle('glkvm:retry-connection', (event) => {
+    if (!event.senderFrame?.url.startsWith('file://')) return;
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (targetUrl) {
+        mainWindow.loadURL(targetUrl.toString());
+      } else {
+        mainWindow.loadFile(path.join(__dirname, 'setup.html'));
+      }
+    }
+  });
+
+  ipcMain.handle('glkvm:open-setup', (event) => {
+    if (!event.senderFrame?.url.startsWith('file://')) return;
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.loadFile(path.join(__dirname, 'setup.html'));
+    }
+  });
+
+  ipcMain.handle('glkvm:save-config-url', (event, rawUrl) => {
+    if (!event.senderFrame?.url.startsWith('file://')) {
+      return { ok: false, error: 'Unauthorized' };
+    }
+    const parsed = parseGlkvmUrl(rawUrl);
+    if (!parsed) {
+      return { ok: false, error: 'Please enter a valid http:// or https:// URL.' };
+    }
+    targetUrl = parsed;
+    saveConfig({ url: parsed.toString() });
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.loadURL(parsed.toString());
+    }
+    return { ok: true, url: parsed.toString() };
+  });
+
+  createWindow();
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+  });
+});
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') {
+    app.quit();
+  }
+});

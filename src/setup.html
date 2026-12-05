@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GLKVM — Setup</title>
+  <style>
+    :root {
+      color-scheme: dark;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      background: #0f1115;
+      color: #f3f4f6;
+      font-family: system-ui, -apple-system, sans-serif;
+    }
+    .card {
+      width: min(440px, 92vw);
+      padding: 28px;
+      border-radius: 12px;
+      background: #171a21;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+    }
+    h1 {
+      margin: 0 0 8px;
+      font-size: 20px;
+      font-weight: 600;
+    }
+    p {
+      margin: 0 0 20px;
+      font-size: 13px;
+      line-height: 1.5;
+      color: #9ca3af;
+    }
+    label {
+      display: block;
+      margin-bottom: 6px;
+      font-size: 12px;
+      font-weight: 500;
+      color: #d1d5db;
+    }
+    input {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: #0f1115;
+      color: #f9fafb;
+      font-size: 14px;
+      outline: none;
+    }
+    input:focus {
+      border-color: #3b82f6;
+    }
+    .error {
+      min-height: 18px;
+      margin: 8px 0 14px;
+      font-size: 12px;
+      color: #f87171;
+    }
+    button {
+      width: 100%;
+      padding: 10px 14px;
+      border: none;
+      border-radius: 8px;
+      background: #2563eb;
+      color: #ffffff;
+      font-size: 14px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    button:hover {
+      background: #1d4ed8;
+    }
+    .hint {
+      margin-top: 14px;
+      font-size: 12px;
+      color: #6b7280;
+    }
+    code {
+      color: #d1d5db;
+    }
+  </style>
+</head>
+<body>
+  <form class="card" id="setup-form">
+    <h1>Connect to GLKVM</h1>
+    <p>Enter the URL of your GLKVM device. It will be saved locally in your user config directory.</p>
+    <label for="url-input">GLKVM URL</label>
+    <input
+      id="url-input"
+      type="text"
+      placeholder="https://192.168.1.100/"
+      autocomplete="off"
+      spellcheck="false"
+      required
+    />
+    <div class="error" id="error-msg"></div>
+    <button type="submit">Connect &amp; Save</button>
+    <div class="hint">
+      Tip: Press <code>Ctrl+Alt+Shift+U</code> anytime to change the URL, or pass <code>--url=...</code> / <code>GLKVM_URL</code>.
+    </div>
+  </form>
+
+  <script>
+    const form = document.getElementById('setup-form');
+    const input = document.getElementById('url-input');
+    const errorMsg = document.getElementById('error-msg');
+
+    window.glkvmSetup?.getCurrentUrl().then((current) => {
+      if (current) input.value = current;
+      input.focus();
+      input.select();
+    });
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      errorMsg.textContent = '';
+      const result = await window.glkvmSetup.saveUrl(input.value);
+      if (!result.ok) {
+        errorMsg.textContent = result.error || 'Invalid URL';
+      }
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#2b3344" />
+      <stop offset="100%" stop-color="#141821" />
+    </linearGradient>
+    <linearGradient id="screen" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#38bdf8" />
+      <stop offset="55%" stop-color="#2563eb" />
+      <stop offset="100%" stop-color="#1d4ed8" />
+    </linearGradient>
+    <linearGradient id="stand" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#94a3b8" />
+      <stop offset="100%" stop-color="#64748b" />
+    </linearGradient>
+  </defs>
+
+  <!-- GNOME-style rounded squircle base -->
+  <rect x="16" y="16" width="224" height="224" rx="52" fill="url(#bg)" stroke="#ffffff" stroke-opacity="0.12" stroke-width="3" />
+
+  <!-- Monitor outer bezel -->
+  <rect x="44" y="54" width="168" height="116" rx="16" fill="#0b0f17" stroke="#64748b" stroke-opacity="0.45" stroke-width="3" />
+
+  <!-- Glowing display screen -->
+  <rect x="54" y="64" width="148" height="96" rx="9" fill="url(#screen)" />
+
+  <!-- Subtle inner native window chrome -->
+  <rect x="66" y="76" width="102" height="68" rx="6" fill="#0f172a" fill-opacity="0.34" stroke="#ffffff" stroke-opacity="0.32" stroke-width="2" />
+  <circle cx="77" cy="86" r="3" fill="#ffffff" fill-opacity="0.85" />
+  <circle cx="87" cy="86" r="3" fill="#ffffff" fill-opacity="0.55" />
+  <circle cx="97" cy="86" r="3" fill="#ffffff" fill-opacity="0.35" />
+
+  <!-- Clean remote pointer cursor -->
+  <path d="M150 100 L150 144 L161 134 L170 149 L177 145 L168 130 L182 128 Z" fill="#ffffff" stroke="#0f172a" stroke-opacity="0.35" stroke-width="2" stroke-linejoin="round" />
+
+  <!-- Monitor stand -->
+  <rect x="114" y="170" width="28" height="20" rx="3" fill="url(#stand)" />
+  <rect x="86" y="188" width="84" height="12" rx="6" fill="url(#stand)" />
+
+  <!-- Subtle status LED -->
+  <circle cx="128" cy="165" r="2.5" fill="#38bdf8" />
+</svg>

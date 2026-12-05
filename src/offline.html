@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GLKVM Viewer — Offline</title>
+  <style>
+    :root {
+      color-scheme: dark;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      padding-top: 38px;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      background: #0f1115;
+      color: #f3f4f6;
+      font-family: system-ui, -apple-system, 'Segoe UI', 'Cantarell', 'Noto Sans', sans-serif;
+    }
+    .card {
+      width: min(460px, 92vw);
+      padding: 28px;
+      border-radius: 12px;
+      background: #171a21;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(239, 68, 68, 0.14);
+      color: #fca5a5;
+      font-size: 12px;
+      font-weight: 500;
+      margin-bottom: 14px;
+    }
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #ef4444;
+    }
+    h1 {
+      margin: 0 0 8px;
+      font-size: 20px;
+      font-weight: 600;
+    }
+    p {
+      margin: 0 0 14px;
+      font-size: 13px;
+      line-height: 1.5;
+      color: #9ca3af;
+    }
+    .details {
+      padding: 10px 12px;
+      margin-bottom: 18px;
+      border-radius: 8px;
+      background: #0f1115;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      color: #d1d5db;
+      word-break: break-all;
+    }
+    .details .err {
+      margin-top: 4px;
+      color: #9ca3af;
+    }
+    .actions {
+      display: flex;
+      gap: 10px;
+    }
+    button {
+      flex: 1;
+      padding: 10px 14px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(255, 255, 255, 0.08);
+      color: #f3f4f6;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    button:hover {
+      background: rgba(255, 255, 255, 0.15);
+    }
+    button.primary {
+      background: #2563eb;
+      border-color: #2563eb;
+      color: #ffffff;
+    }
+    button.primary:hover {
+      background: #1d4ed8;
+    }
+    .countdown {
+      margin-top: 14px;
+      font-size: 12px;
+      color: #6b7280;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="badge"><span class="dot"></span>Connection unavailable</div>
+    <h1>Cannot reach GLKVM</h1>
+    <p>Check that your GLKVM device is powered on and reachable on your network.</p>
+    <div class="details">
+      <div id="target-url"></div>
+      <div class="err" id="error-desc"></div>
+    </div>
+    <div class="actions">
+      <button type="button" class="primary" id="retry-btn">Retry Now</button>
+      <button type="button" id="change-url-btn">Change URL</button>
+    </div>
+    <div class="countdown" id="countdown">Retrying automatically in 5s…</div>
+  </div>
+
+  <script>
+    const params = new URLSearchParams(window.location.search);
+    document.getElementById('target-url').textContent = params.get('url') || '(no URL configured)';
+    document.getElementById('error-desc').textContent = params.get('error') || 'Connection failed';
+
+    let remaining = 5;
+    const countdownEl = document.getElementById('countdown');
+
+    const retry = () => {
+      clearInterval(timer);
+      countdownEl.textContent = 'Reconnecting…';
+      window.glkvmSetup?.retryConnection();
+    };
+
+    const timer = setInterval(() => {
+      remaining -= 1;
+      if (remaining <= 0) {
+        retry();
+      } else {
+        countdownEl.textContent = `Retrying automatically in ${remaining}s…`;
+      }
+    }, 1000);
+
+    document.getElementById('retry-btn').addEventListener('click', retry);
+    document.getElementById('change-url-btn').addEventListener('click', () => {
+      clearInterval(timer);
+      window.glkvmSetup?.openSetup();
+    });
+  </script>
+</body>
+</html>
