@@ -78,6 +78,9 @@ test('derives unique serial numbers per mode and clears competing landscape timi
   assert.ok(b.slice(38, 54).every((v) => v === 0x01));
   // Audio Data Block (0x23 0x09 0x07 0x07) preserved in Block 1
   assert.deepEqual(b.slice(132, 136), [0x23, 0x09, 0x07, 0x07]);
+  // CEA-861 Block 1 advertises RGB-only (no YCbCr bits) and VCDB with QS=1 (Full RGB)
+  assert.equal(b[131], 0xc0);
+  assert.deepEqual(b.slice(140, 143), [0xe2, 0x00, 0xea]);
 });
 
 test('getDefaultEdid returns 1920x1080@60Hz', () => {

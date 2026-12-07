@@ -185,7 +185,8 @@ function generateCustomEdid(rawWidth, rawHeight) {
 
   // Derive a unique 32-bit Serial Number (bytes 12..15) from the target mode so the
   // remote OS treats it as a fresh display instead of restoring a cached 1080p mode.
-  const serial = (((timing.width & 0xfff) << 20) | ((timing.height & 0xfff) << 8) | (timing.refreshHz & 0xff)) >>> 0;
+  // XOR with a schema salt (0x01) so the Full-RGB VCDB EDID busts older cached profiles.
+  const serial = ((((timing.width & 0xfff) << 20) | ((timing.height & 0xfff) << 8) | (timing.refreshHz & 0xff)) ^ 0x01) >>> 0;
   bytes[12] = serial & 0xff;
   bytes[13] = (serial >> 8) & 0xff;
   bytes[14] = (serial >> 16) & 0xff;
@@ -201,11 +202,14 @@ function generateCustomEdid(rawWidth, rawHeight) {
   }
 
   // Rebuild CEA-861 Block 1 keeping HDMI audio + VSDB, but removing competing
-  // landscape VICs and landscape DTDs so the OS selects DTD #1 (including portrait).
+  // landscape VICs/DTDs and advertising RGB-only + Selectable Full RGB Range
+  // (VCDB QS=1, QY=1, underscanned) so Windows GPUs output Full Range (0-255)
+  // instead of TV Limited Range (16-235).
   const ceaAudioOnly = [
-    0x02, 0x03, 0x1b, 0xf0,
+    0x02, 0x03, 0x1e, 0xc0, // rev 3, d=30, underscan + basic audio, RGB-only (no YCbCr)
     0x23, 0x09, 0x07, 0x07, // Audio Data Block (LPCM)
     0x83, 0x01, 0x00, 0x00, // Speaker Allocation
+    0xe2, 0x00, 0xea, // Video Capability Data Block (VCDB): QY=1, QS=1, S_PT/IT/CE=underscanned
     0x65, 0x03, 0x0c, 0x00, 0x10, 0x00, // HDMI VSDB
     0x68, 0x1a, 0x00, 0x00, 0x01, 0x01, 0x30, 0x4b, 0x00, // HDMI extension VSDB
   ];
