@@ -6,7 +6,6 @@ const {
   DEFAULT_SHORTCUTS,
   normalizeShortcuts,
   matchesChord,
-  getChordModifierCodes,
 } = require('./shortcuts');
 const { COMMON_RESOLUTIONS, generateCustomEdid, getDefaultEdid } = require('./edid');
 const { parseGlkvmUrl } = require('./url');
@@ -246,20 +245,18 @@ function createWindow() {
   mainWindow.on('move', scheduleSave);
   mainWindow.on('close', () => saveWindowState(mainWindow));
 
-  let altTabActive = false;
   const suppressedKeyUps = new Set();
 
-  const endAltTab = () => {
-    if (!altTabActive) return;
-    altTabActive = false;
+  mainWindow.on('blur', () => {
     if (!mainWindow.isDestroyed()) {
       mainWindow.webContents.send('glkvm:shortcut', { action: 'alt-tab-end' });
     }
-  };
+  });
 
-  mainWindow.on('blur', endAltTab);
-
-  // Intercept host-only escape chords and windowed-mode remote shortcut forwarders.
+  // Intercept host-only escape chords and one-shot remote shortcut forwarders.
+  // Note: Stateful windowed Alt+Tab (altTabChord) is intentionally handled in
+  // preload.js capture-phase DOM listeners because Electron's before-input-event
+  // preventDefault() on keyDown drops subsequent modifier keyUp events.
   mainWindow.webContents.on('before-input-event', (event, input) => {
     if (isRecordingShortcut) return;
 
@@ -269,36 +266,13 @@ function createWindow() {
       if (suppressedKeyUps.has(code)) {
         suppressedKeyUps.delete(code);
         event.preventDefault();
-        return;
-      }
-      if (altTabActive) {
-        const releaseModifiers = getChordModifierCodes(activeShortcuts.altTabChord);
-        if (releaseModifiers.includes(code)) {
-          endAltTab();
-        }
       }
       return;
     }
 
     if (input.type !== 'keyDown') return;
 
-    // 1. Stateful windowed Alt+Tab switcher (Shift reverses direction).
-    if (matchesChord(input, activeShortcuts.altTabChord, { ignoreShift: true })) {
-      event.preventDefault();
-      suppressedKeyUps.add(code);
-      const hasModifiers = getChordModifierCodes(activeShortcuts.altTabChord).length > 0;
-      altTabActive = true;
-      mainWindow.webContents.send('glkvm:shortcut', {
-        action: 'alt-tab-step',
-        reverse: input.shift,
-      });
-      if (!hasModifiers) {
-        setTimeout(endAltTab, 60);
-      }
-      return;
-    }
-
-    // 2. Host-only app controls.
+    // 1. Host-only app controls.
     const host = activeShortcuts.host;
     if (matchesChord(input, host.toggleFullscreen)) {
       event.preventDefault();

@@ -33,6 +33,7 @@ const HOST_MODIFIERS = [
 
 function getKvmEventTarget() {
   return (
+    document.getElementById('stream-box') ||
     document.querySelector('video') ||
     document.querySelector('canvas') ||
     document.activeElement ||
@@ -96,47 +97,203 @@ function showToast(message) {
 }
 
 // Stateful Alt+Tab session for windowed mode.
+const DEFAULT_ALT_TAB_CHORD = {
+  code: 'Backquote',
+  control: true,
+  alt: true,
+  shift: false,
+  meta: false,
+};
+
 let altTabHeld = false;
+let altTabSettled = false;
+let altTabEndPending = false;
+let altTabSettleTimer = null;
+let altTabAltTimer = null;
+let altTabActiveTaps = 0;
+const altTabPendingSteps = [];
+const suppressedAltTabKeyUps = new Set();
+
+function getActiveAltTabChord() {
+  return currentShortcuts?.altTabChord || DEFAULT_ALT_TAB_CHORD;
+}
+
+function getAltTabModifierCodes(chord) {
+  if (!chord) return [];
+  const codes = [];
+  if (chord.control) codes.push('ControlLeft', 'ControlRight');
+  if (chord.alt) codes.push('AltLeft', 'AltRight');
+  if (chord.shift) codes.push('ShiftLeft', 'ShiftRight');
+  if (chord.meta) codes.push('MetaLeft', 'MetaRight');
+  return codes;
+}
+
+function matchesDomAltTabChord(event, chord) {
+  if (!event || !chord || !chord.code) return false;
+  return (
+    event.code === chord.code &&
+    Boolean(event.ctrlKey) === Boolean(chord.control) &&
+    Boolean(event.altKey) === Boolean(chord.alt) &&
+    Boolean(event.metaKey) === Boolean(chord.meta)
+  );
+}
+
+function finishAltTab() {
+  clearTimeout(altTabSettleTimer);
+  altTabSettleTimer = null;
+  clearTimeout(altTabAltTimer);
+  altTabAltTimer = null;
+  altTabHeld = false;
+  altTabSettled = false;
+  altTabEndPending = false;
+  altTabPendingSteps.length = 0;
+  suppressedAltTabKeyUps.clear();
+  dispatchKey('AltLeft', false);
+  dispatchKey('AltRight', false);
+}
+
+function sendAltTabTap(reverse) {
+  altTabActiveTaps += 1;
+  if (reverse) {
+    dispatchKey('ShiftLeft', true);
+  }
+  dispatchKey('Tab', true);
+  setTimeout(() => {
+    dispatchKey('Tab', false);
+    if (reverse) {
+      dispatchKey('ShiftLeft', false);
+    }
+    altTabActiveTaps = Math.max(0, altTabActiveTaps - 1);
+    if (altTabEndPending && altTabActiveTaps === 0 && altTabPendingSteps.length === 0) {
+      finishAltTab();
+    }
+  }, 35);
+}
+
+window.addEventListener('blur', () => {
+  if (altTabHeld) {
+    finishAltTab();
+  }
+});
+
+// Capture-phase DOM interception for windowed stateful Alt+Tab.
+// Keeping this in the DOM instead of Electron's before-input-event avoids a
+// Chromium/Electron bug where preventDefault() on keyDown drops subsequent
+// modifier keyUp events (ControlLeft/AltLeft).
+window.addEventListener(
+  'keydown',
+  (event) => {
+    if (!event.isTrusted) return;
+    if (typeof settingsBackdropEl !== 'undefined' && settingsBackdropEl?.classList?.contains('is-open')) {
+      return;
+    }
+    const chord = getActiveAltTabChord();
+    const chordModifiers = getAltTabModifierCodes(chord);
+
+    if (altTabHeld && chordModifiers.includes(event.code)) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      return;
+    }
+
+    if (matchesDomAltTabChord(event, chord)) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      suppressedAltTabKeyUps.add(event.code);
+      handleShortcut({ action: 'alt-tab-step', reverse: Boolean(event.shiftKey) });
+      if (chordModifiers.length === 0) {
+        setTimeout(() => handleShortcut({ action: 'alt-tab-end' }), 120);
+      }
+    }
+  },
+  true
+);
+
+window.addEventListener(
+  'keyup',
+  (event) => {
+    if (!event.isTrusted) return;
+
+    if (suppressedAltTabKeyUps.has(event.code)) {
+      suppressedAltTabKeyUps.delete(event.code);
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      return;
+    }
+
+    if (altTabHeld) {
+      const chordModifiers = getAltTabModifierCodes(getActiveAltTabChord());
+      if (chordModifiers.includes(event.code)) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        handleShortcut({ action: 'alt-tab-end' });
+      }
+    }
+  },
+  true
+);
 
 function handleShortcut(payload) {
   if (!payload || !payload.action) return;
 
   if (payload.action === 'alt-tab-step') {
     if (!altTabHeld) {
-      releaseModifiers(['ControlLeft', 'ControlRight', 'ShiftLeft', 'ShiftRight']);
-      dispatchKey('AltLeft', true);
       altTabHeld = true;
+      altTabSettled = false;
+      altTabEndPending = false;
+      altTabPendingSteps.length = 0;
+      // Fully reset all host modifiers (including Alt) before starting a clean
+      // AltLeft+Tab sequence. On Windows, transitioning directly from Ctrl+Alt
+      // into Tab can trigger the sticky Ctrl+Alt+Tab switcher instead of normal Alt+Tab.
+      releaseModifiers(HOST_MODIFIERS);
+      altTabPendingSteps.push({ reverse: Boolean(payload.reverse) });
+      altTabAltTimer = setTimeout(() => {
+        altTabAltTimer = null;
+        if (!altTabHeld) return;
+        dispatchKey('AltLeft', true);
+        altTabSettleTimer = setTimeout(() => {
+          altTabSettleTimer = null;
+          if (!altTabHeld) return;
+          altTabSettled = true;
+          const steps = altTabPendingSteps.splice(0);
+          for (const step of steps) {
+            sendAltTabTap(step.reverse);
+          }
+        }, 25);
+      }, 40);
+      return;
     }
-    if (payload.reverse) {
-      dispatchKey('ShiftLeft', true);
+    if (!altTabSettled) {
+      altTabPendingSteps.push({ reverse: Boolean(payload.reverse) });
+      return;
     }
-    dispatchKey('Tab', true);
-    setTimeout(() => {
-      dispatchKey('Tab', false);
-      if (payload.reverse) {
-        dispatchKey('ShiftLeft', false);
-      }
-    }, 35);
+    sendAltTabTap(Boolean(payload.reverse));
     return;
   }
 
   if (payload.action === 'alt-tab-end') {
     if (!altTabHeld) return;
-    altTabHeld = false;
-    dispatchKey('AltLeft', false);
+    if (!altTabSettled || altTabActiveTaps > 0) {
+      altTabEndPending = true;
+      return;
+    }
+    finishAltTab();
     return;
   }
 
   if (payload.action === 'one-shot' && Array.isArray(payload.keys)) {
     releaseModifiers(HOST_MODIFIERS);
-    for (const code of payload.keys) {
-      dispatchKey(code, true);
-    }
+    const keys = [...payload.keys];
     setTimeout(() => {
-      for (const code of [...payload.keys].reverse()) {
-        dispatchKey(code, false);
+      for (const code of keys) {
+        dispatchKey(code, true);
       }
-    }, 45);
+      setTimeout(() => {
+        for (const code of [...keys].reverse()) {
+          dispatchKey(code, false);
+        }
+      }, 45);
+    }, 25);
     if (payload.label) {
       showToast(`Sent ${payload.label}`);
     }
