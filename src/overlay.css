@@ -388,6 +388,33 @@ html.glkvm-is-fullscreen.glkvm-minimal-ui #glkvm-fs-floating-bar.is-visible {
   color: #e5e7eb;
   font-size: 13px;
 }
+#glkvm-settings-dialog .glkvm-sd-range-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+#glkvm-settings-dialog input[type="range"] {
+  width: 150px;
+  accent-color: #3b82f6;
+  cursor: pointer;
+}
+#glkvm-settings-dialog input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  accent-color: #3b82f6;
+  cursor: pointer;
+}
+#glkvm-settings-dialog .glkvm-sd-range-val {
+  min-width: 42px;
+  text-align: right;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  color: #d1d5db;
+}
+#stream-canvas,
+#stream-video {
+  filter: saturate(var(--glkvm-video-saturation, 1));
+}
 #glkvm-settings-dialog .glkvm-sd-warn {
   font-size: 12px;
   color: #fca5a5;

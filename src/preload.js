@@ -1,4 +1,37 @@
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webFrame } = require('electron');
+
+// Patch main-world VideoDecoder.prototype.configure before any page script runs.
+// GLKVM's H.264 stream omits VUI colorimetry flags, causing Chromium to default
+// to transfer="bt709" and lift dark sRGB grays (e.g. #191a1c -> #1e2022).
+if (
+  webFrame &&
+  typeof webFrame.executeJavaScript === 'function' &&
+  (window.location?.protocol === 'http:' || window.location?.protocol === 'https:')
+) {
+  webFrame
+    .executeJavaScript(
+      `(() => {
+        if (window.__glkvmSrgbDecoderPatched || typeof VideoDecoder === 'undefined') return;
+        window.__glkvmSrgbDecoderPatched = true;
+        const origConfigure = VideoDecoder.prototype.configure;
+        VideoDecoder.prototype.configure = function (config) {
+          if (config && typeof config === 'object' && !config.colorSpace) {
+            return origConfigure.call(this, {
+              ...config,
+              colorSpace: {
+                primaries: 'bt709',
+                transfer: 'iec61966-2-1',
+                matrix: 'bt709',
+                fullRange: false,
+              },
+            });
+          }
+          return origConfigure.call(this, config);
+        };
+      })();`
+    )
+    .catch(() => {});
+}
 
 const HEADERBAR_HEIGHT = 38;
 const HEADERBAR_ID = 'glkvm-viewer-headerbar';
@@ -1393,6 +1426,9 @@ window.addEventListener('DOMContentLoaded', () => {
       autoFitWindowEnabled = Boolean(enabled);
       updateMinimalUiIndicators();
     });
+    ipcRenderer.invoke('glkvm:get-video-saturation').then((percent) => {
+      savedVideoSaturation = applyVideoSaturation(percent);
+    });
     ipcRenderer.invoke('glkvm:get-auto-adapt-fullscreen').then((enabled) => {
       autoAdaptFullscreenEnabled = Boolean(enabled);
       updateMinimalUiIndicators();
@@ -1518,9 +1554,24 @@ function syncMenuShortcutLabels(shortcuts) {
 
 let settingsBackdropEl = null;
 let stopRecordingFn = null;
+let savedVideoSaturation = 100;
+
+function applyVideoSaturation(percent) {
+  const num = Number(percent);
+  const clean = Number.isFinite(num) ? Math.min(200, Math.max(50, Math.round(num))) : 100;
+  if (document.documentElement?.style) {
+    if (clean === 100) {
+      document.documentElement.style.removeProperty('--glkvm-video-saturation');
+    } else {
+      document.documentElement.style.setProperty('--glkvm-video-saturation', (clean / 100).toFixed(2));
+    }
+  }
+  return clean;
+}
 
 function closeShortcutsDialog() {
   if (stopRecordingFn) stopRecordingFn();
+  applyVideoSaturation(savedVideoSaturation);
   ipcRenderer.send('glkvm:set-shortcut-recording', false);
   if (settingsBackdropEl) {
     settingsBackdropEl.classList.remove('is-open');
@@ -1530,11 +1581,17 @@ function closeShortcutsDialog() {
 async function openShortcutsDialog() {
   if (isSetupPage() || !document.body) return;
 
-  const [{ shortcuts, hostActions }, currentKeymap] = await Promise.all([
-    ipcRenderer.invoke('glkvm:get-shortcuts'),
-    ipcRenderer.invoke('glkvm:get-keymap'),
-  ]);
+  const [{ shortcuts, hostActions }, currentKeymap, currentSaturation, currentBypassColorMgmt] =
+    await Promise.all([
+      ipcRenderer.invoke('glkvm:get-shortcuts'),
+      ipcRenderer.invoke('glkvm:get-keymap'),
+      ipcRenderer.invoke('glkvm:get-video-saturation'),
+      ipcRenderer.invoke('glkvm:get-bypass-color-management'),
+    ]);
 
+  savedVideoSaturation = applyVideoSaturation(currentSaturation);
+  let draftSaturation = savedVideoSaturation;
+  const initialBypassColorMgmt = currentBypassColorMgmt !== false;
   const draft = JSON.parse(JSON.stringify(shortcuts));
 
   if (!settingsBackdropEl) {
@@ -1570,6 +1627,52 @@ async function openShortcutsDialog() {
 
   const warnEl = document.createElement('div');
   warnEl.className = 'glkvm-sd-warn';
+
+  // Video color saturation setting (live preview)
+  const videoSection = document.createElement('div');
+  videoSection.innerHTML = '<div class="glkvm-sd-section">Video Display</div>';
+  const satRow = document.createElement('div');
+  satRow.className = 'glkvm-sd-row';
+  const satLabel = document.createElement('span');
+  satLabel.textContent = 'Color Saturation (double-click to reset)';
+  const satWrap = document.createElement('div');
+  satWrap.className = 'glkvm-sd-range-wrap';
+  const satInput = document.createElement('input');
+  satInput.type = 'range';
+  satInput.min = '50';
+  satInput.max = '200';
+  satInput.step = '5';
+  satInput.value = String(draftSaturation);
+  const satVal = document.createElement('span');
+  satVal.className = 'glkvm-sd-range-val';
+  satVal.textContent = `${draftSaturation}%`;
+  satInput.addEventListener('input', () => {
+    draftSaturation = applyVideoSaturation(satInput.value);
+    satVal.textContent = `${draftSaturation}%`;
+  });
+  satInput.addEventListener('dblclick', () => {
+    draftSaturation = applyVideoSaturation(100);
+    satInput.value = '100';
+    satVal.textContent = '100%';
+  });
+  satWrap.append(satInput, satVal);
+  satRow.append(satLabel, satWrap);
+  videoSection.appendChild(satRow);
+
+  const cmRow = document.createElement('div');
+  cmRow.className = 'glkvm-sd-row';
+  const cmLabel = document.createElement('label');
+  cmLabel.textContent = 'Bypass OS color management (raw sRGB · restart required)';
+  cmLabel.style.cursor = 'pointer';
+  const cmCheckbox = document.createElement('input');
+  cmCheckbox.type = 'checkbox';
+  cmCheckbox.checked = initialBypassColorMgmt;
+  cmLabel.addEventListener('click', () => {
+    cmCheckbox.checked = !cmCheckbox.checked;
+  });
+  cmRow.append(cmLabel, cmCheckbox);
+  videoSection.appendChild(cmRow);
+  body.appendChild(videoSection);
 
   // Keymap setting
   const keymapSection = document.createElement('div');
@@ -1771,9 +1874,19 @@ async function openShortcutsDialog() {
   refreshConflicts();
   saveBtn.addEventListener('click', async () => {
     await ipcRenderer.invoke('glkvm:save-keymap', kmSelect.value);
+    savedVideoSaturation = await ipcRenderer.invoke('glkvm:save-video-saturation', draftSaturation);
+    applyVideoSaturation(savedVideoSaturation);
+    const savedBypass = await ipcRenderer.invoke(
+      'glkvm:save-bypass-color-management',
+      cmCheckbox.checked
+    );
     const saved = await ipcRenderer.invoke('glkvm:save-shortcuts', draft);
     syncMenuShortcutLabels(saved);
-    showToast('Shortcuts & settings saved');
+    showToast(
+      savedBypass !== initialBypassColorMgmt
+        ? 'Settings saved (restart app for color management change)'
+        : 'Shortcuts & settings saved'
+    );
     closeShortcutsDialog();
   });
 

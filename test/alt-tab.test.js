@@ -112,6 +112,11 @@ function createPreloadHarness() {
     contextBridge: {
       exposeInMainWorld() {},
     },
+    webFrame: {
+      executeJavaScript() {
+        return Promise.resolve();
+      },
+    },
     ipcRenderer: {
       on(channel, fn) {
         if (!ipcListeners.has(channel)) ipcListeners.set(channel, []);

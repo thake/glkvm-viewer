@@ -38,9 +38,19 @@ function resolveInitialTargetUrl() {
 
 let targetUrl = null;
 
+// Output raw sRGB by default so remote desktop colors match local apps 1:1 instead
+// of being transformed through the host monitor's ICC profile (configurable in Settings).
+const bypassColorManagement = loadConfig().bypassColorManagement !== false;
+if (bypassColorManagement) {
+  app.commandLine.appendSwitch('force-color-profile', 'srgb');
+}
+
 // Enable automatic Wayland/X11 platform selection and portal desktop ID on Linux.
 if (process.platform === 'linux') {
   app.commandLine.appendSwitch('ozone-platform-hint', process.env.GLKVM_PLATFORM || 'auto');
+  if (bypassColorManagement) {
+    app.commandLine.appendSwitch('disable-features', 'WaylandWpColorManagerV1');
+  }
   if (typeof app.setDesktopName === 'function') {
     app.setDesktopName('glkvm-viewer.desktop');
   }
@@ -453,6 +463,36 @@ if (gotLock) {
     if (!isMainFrameSender(event)) return '';
     const clean = typeof keymap === 'string' ? keymap.trim() : '';
     saveConfig({ keymap: clean });
+    return clean;
+  });
+
+  const clampSaturation = (value) => {
+    const num = Number(value);
+    if (!Number.isFinite(num)) return 100;
+    return Math.min(200, Math.max(50, Math.round(num)));
+  };
+
+  ipcMain.handle('glkvm:get-video-saturation', (event) => {
+    if (!isMainFrameSender(event)) return 100;
+    return clampSaturation(loadConfig().videoSaturation);
+  });
+
+  ipcMain.handle('glkvm:save-video-saturation', (event, saturation) => {
+    if (!isMainFrameSender(event)) return 100;
+    const clean = clampSaturation(saturation);
+    saveConfig({ videoSaturation: clean });
+    return clean;
+  });
+
+  ipcMain.handle('glkvm:get-bypass-color-management', (event) => {
+    if (!isMainFrameSender(event)) return true;
+    return loadConfig().bypassColorManagement !== false;
+  });
+
+  ipcMain.handle('glkvm:save-bypass-color-management', (event, enabled) => {
+    if (!isMainFrameSender(event)) return true;
+    const clean = Boolean(enabled);
+    saveConfig({ bypassColorManagement: clean });
     return clean;
   });
 
