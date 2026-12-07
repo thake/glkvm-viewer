@@ -1,6 +1,6 @@
 {
   "name": "glkvm-viewer",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Native desktop viewer for GLKVM with KVM-friendly keyboard, shortcut capture, and on-demand EDID resolution adaptation",
   "homepage": "https://github.com/thake/glkvm-viewer",
   "author": "Thorsten Hake <mail@thorsten-hake.com>",
