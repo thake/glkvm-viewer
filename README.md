@@ -45,7 +45,7 @@ You can change or override the URL anytime via:
 Enters HTML5 fullscreen and automatically acquires Keyboard Lock (`navigator.keyboard.lock()`). Real **`Alt+Tab`**, **`Alt+Shift+Tab`**, **`Super`**, **`Alt+F4`**, and **`Escape`** pass straight through to the remote machine. With **Auto-adapt EDID in Fullscreen** enabled in `☰`, the remote resolution automatically adapts to your monitor on enter and restores your previous EDID on exit.
 
 ### Windowed Mode Shortcut Forwarding
-While windowed, host desktop environments reserve `Alt+Tab` / `Alt+F4` for the host OS. Non-conflicting chords forward them cleanly (customizable in `src/shortcuts.js`):
+While windowed, host desktop environments reserve `Alt+Tab` / `Alt+F4` for the host OS. Non-conflicting chords forward them cleanly (customizable in `☰` → *Shortcuts & Settings…*):
 
 | Host Shortcut | Sent to Remote Machine | Notes |
 |---|---|---|
@@ -58,7 +58,7 @@ While windowed, host desktop environments reserve `Alt+Tab` / `Alt+F4` for the h
 ### App Controls (`☰` Menu & Shortcuts)
 - `Ctrl+Alt+Shift+F` — Toggle fullscreen + Keyboard Lock (+ optional auto-adapt EDID)
 - `Ctrl+Alt+Shift+H` — Toggle Minimal UI mode (persisted across launches)
-- `Ctrl+Alt+Shift+A` — Adapt remote screen resolution to the exact visible viewport size (+ optional 1:1 window auto-fit)
+- `Ctrl+Alt+Shift+A` — Adapt remote screen resolution to the exact visible viewport size (+ optional 1:1 window auto-fit), or pick a preset from **`☰` → Set Resolution** (`720p`, `1080p`, `1440p`, `UWQHD`, `4K`, `Portrait`, etc.) to apply the EDID and resize the window to match
 - `Ctrl+Alt+Shift+V` — Quick-paste local clipboard to the remote machine via HID typing (works even at OS login screens / BIOS; set `"keymap": "de"` in `config.json` to override keyboard layout)
 - `Ctrl+Alt+Shift+U` — Change GLKVM URL
 - `Ctrl+Alt+Shift+R` — Reload GLKVM page

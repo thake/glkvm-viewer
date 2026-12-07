@@ -463,6 +463,48 @@ function ensureHeaderBar() {
       accelId: 'adaptResolution',
       onClick: () => adaptResolutionToWindow(),
     });
+
+    // Expandable common resolution presets (applies EDID + adapts window size).
+    const resToggleBtn = document.createElement('button');
+    resToggleBtn.type = 'button';
+    resToggleBtn.className = 'glkvm-menu-item';
+    resToggleBtn.innerHTML =
+      '<span class="glkvm-menu-label"><span>Set Resolution</span></span><span class="glkvm-menu-accel">▸</span>';
+    const resSubmenu = document.createElement('div');
+    resSubmenu.className = 'glkvm-menu-submenu';
+    resToggleBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      resToggleBtn.blur();
+      const open = resSubmenu.classList.toggle('is-open');
+      const arrow = resToggleBtn.querySelector('.glkvm-menu-accel');
+      if (arrow) arrow.textContent = open ? '▾' : '▸';
+    });
+    menuPopoverEl.append(resToggleBtn, resSubmenu);
+
+    ipcRenderer.invoke('glkvm:get-common-resolutions').then((presets) => {
+      if (!Array.isArray(presets)) return;
+      for (const preset of presets) {
+        const subBtn = document.createElement('button');
+        subBtn.type = 'button';
+        subBtn.className = 'glkvm-menu-subitem';
+        const lbl = document.createElement('span');
+        lbl.textContent = preset.label;
+        const tag = document.createElement('span');
+        tag.className = 'glkvm-menu-subtag';
+        tag.textContent = preset.tag || '';
+        subBtn.append(lbl, tag);
+        subBtn.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          subBtn.blur();
+          closeMenu();
+          setPresetResolution(preset.width, preset.height);
+        });
+        resSubmenu.appendChild(subBtn);
+      }
+    });
+
     addItem({
       label: 'Reset EDID (1080p)',
       onClick: () => resetEdidToDefault(),
@@ -945,7 +987,10 @@ function getChromeVerticalOffset() {
   return extra;
 }
 
-async function pushEdid({ edidHex, width, height, refreshHz }, { fitWindow = false } = {}) {
+async function pushEdid(
+  { edidHex, width, height, refreshHz },
+  { fitWindow = false, forceFit = false } = {}
+) {
   showToast(`Applying EDID ${width}×${height}@${refreshHz}Hz…`);
 
   const headers = {};
@@ -971,7 +1016,7 @@ async function pushEdid({ edidHex, width, height, refreshHz }, { fitWindow = fal
   }
 
   let fitted = false;
-  if (fitWindow && autoFitWindowEnabled && !document.fullscreenElement) {
+  if ((forceFit || (fitWindow && autoFitWindowEnabled)) && !document.fullscreenElement) {
     const dpr = window.devicePixelRatio || 1;
     const chromeH = getChromeVerticalOffset();
     const targetWinW = Math.round(width / dpr);
@@ -979,6 +1024,7 @@ async function pushEdid({ edidHex, width, height, refreshHz }, { fitWindow = fal
     fitted = await ipcRenderer.invoke('glkvm:fit-window-size', {
       width: targetWinW,
       height: targetWinH,
+      force: forceFit,
     });
   }
 
@@ -988,6 +1034,25 @@ async function pushEdid({ edidHex, width, height, refreshHz }, { fitWindow = fal
       : `EDID applied: ${width}×${height}@${refreshHz}Hz`
   );
   return true;
+}
+
+async function setPresetResolution(targetWidth, targetHeight) {
+  if (edidBusy || isSetupPage()) return;
+  edidBusy = true;
+  setAdaptButtonLoading(true);
+  try {
+    const edid = await ipcRenderer.invoke('glkvm:build-edid', {
+      width: targetWidth,
+      height: targetHeight,
+    });
+    if (!edid) return;
+    await pushEdid(edid, { fitWindow: true, forceFit: true });
+  } catch (err) {
+    showToast(`EDID update failed: ${err?.message || 'unknown error'}`);
+  } finally {
+    edidBusy = false;
+    setAdaptButtonLoading(false);
+  }
 }
 
 async function adaptResolutionToWindow() {
@@ -1606,6 +1671,9 @@ if (isSetupPage()) {
   contextBridge.exposeInMainWorld('glkvmHost', {
     adaptResolution() {
       return adaptResolutionToWindow();
+    },
+    setResolution(width, height) {
+      return setPresetResolution(width, height);
     },
     toggleMinimalUi(enable) {
       return ipcRenderer.invoke('glkvm:toggle-minimal-ui', enable);

@@ -158,6 +158,36 @@ html.glkvm-is-fullscreen #glkvm-viewer-headerbar {
   margin: 5px 4px;
   background: rgba(255, 255, 255, 0.1);
 }
+#glkvm-viewer-menu-popover .glkvm-menu-submenu {
+  display: none;
+  padding: 2px 0 4px 12px;
+}
+#glkvm-viewer-menu-popover .glkvm-menu-submenu.is-open {
+  display: block;
+}
+#glkvm-viewer-menu-popover .glkvm-menu-subitem {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 5px 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #e5e7eb;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+#glkvm-viewer-menu-popover .glkvm-menu-subitem:hover {
+  background: rgba(53, 132, 228, 0.25);
+  color: #ffffff;
+}
+#glkvm-viewer-menu-popover .glkvm-menu-subtag {
+  font-size: 11px;
+  color: #9ca3af;
+}
 
 /* Offset GLKVM app below the HeaderBar */
 html.glkvm-has-headerbar #app {

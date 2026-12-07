@@ -239,11 +239,24 @@ function generateCustomEdid(rawWidth, rawHeight) {
   };
 }
 
+const COMMON_RESOLUTIONS = [
+  { width: 1280, height: 720, label: '1280×720', tag: 'HD' },
+  { width: 1280, height: 800, label: '1280×800', tag: '16:10' },
+  { width: 1600, height: 900, label: '1600×900', tag: 'HD+' },
+  { width: 1920, height: 1080, label: '1920×1080', tag: 'Full HD' },
+  { width: 1920, height: 1200, label: '1920×1200', tag: 'WUXGA' },
+  { width: 2560, height: 1440, label: '2560×1440', tag: 'QHD' },
+  { width: 3440, height: 1440, label: '3440×1440', tag: 'UWQHD' },
+  { width: 3840, height: 2160, label: '3840×2160', tag: '4K' },
+  { width: 1080, height: 1920, label: '1080×1920', tag: 'Portrait' },
+];
+
 function getDefaultEdid() {
   return generateCustomEdid(1920, 1080);
 }
 
 module.exports = {
+  COMMON_RESOLUTIONS,
   generateCustomEdid,
   getDefaultEdid,
 };

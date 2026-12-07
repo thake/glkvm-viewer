@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { generateCustomEdid, getDefaultEdid } = require('../src/edid');
+const { COMMON_RESOLUTIONS, generateCustomEdid, getDefaultEdid } = require('../src/edid');
 
 function parseBytes(edidHex) {
   return edidHex
@@ -85,4 +85,18 @@ test('getDefaultEdid returns 1920x1080@60Hz', () => {
   assert.equal(def.width, 1920);
   assert.equal(def.height, 1080);
   assert.equal(def.refreshHz, 60);
+});
+
+test('all COMMON_RESOLUTIONS generate exact, valid 256-byte EDIDs within HDMI 1.4b limits', () => {
+  assert.ok(COMMON_RESOLUTIONS.length >= 6);
+  for (const preset of COMMON_RESOLUTIONS) {
+    const res = generateCustomEdid(preset.width, preset.height);
+    const bytes = parseBytes(res.edidHex);
+    assert.equal(bytes.length, 256);
+    assert.equal(res.width, preset.width, `exact width for ${preset.label}`);
+    assert.equal(res.height, preset.height, `exact height for ${preset.label}`);
+    assert.ok(res.pixelClockMhz <= 297, `<= 297 MHz for ${preset.label}`);
+    assert.equal(bytes.slice(0, 128).reduce((a, b) => a + b, 0) % 256, 0);
+    assert.equal(bytes.slice(128, 256).reduce((a, b) => a + b, 0) % 256, 0);
+  }
 });

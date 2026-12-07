@@ -8,7 +8,7 @@ const {
   matchesChord,
   getChordModifierCodes,
 } = require('./shortcuts');
-const { generateCustomEdid, getDefaultEdid } = require('./edid');
+const { COMMON_RESOLUTIONS, generateCustomEdid, getDefaultEdid } = require('./edid');
 const { parseGlkvmUrl } = require('./url');
 const { discoverGlkvmDevices } = require('./discovery');
 
@@ -39,9 +39,12 @@ function resolveInitialTargetUrl() {
 
 let targetUrl = null;
 
-// Enable automatic Wayland/X11 platform selection on Linux (GNOME, KDE, Sway, Hyprland, X11).
+// Enable automatic Wayland/X11 platform selection and portal desktop ID on Linux.
 if (process.platform === 'linux') {
   app.commandLine.appendSwitch('ozone-platform-hint', process.env.GLKVM_PLATFORM || 'auto');
+  if (typeof app.setDesktopName === 'function') {
+    app.setDesktopName('glkvm-viewer.desktop');
+  }
 }
 
 // Single-instance lock so re-launching from the GNOME dock focuses the existing window.
@@ -153,9 +156,11 @@ function setAutoAdaptFullscreen(win, enable) {
   return autoAdaptFullscreen;
 }
 
-function fitWindowToViewportSize(win, targetContentWidth, targetContentHeight) {
-  if (!win || win.isDestroyed() || !autoFitWindow) return false;
-  if (win.isFullScreen() || win.isMaximized()) return false;
+function fitWindowToViewportSize(win, targetContentWidth, targetContentHeight, { force = false } = {}) {
+  if (!win || win.isDestroyed()) return false;
+  if (!force && !autoFitWindow) return false;
+  if (win.isFullScreen()) return false;
+  if (!force && win.isMaximized()) return false;
 
   const display = screen.getDisplayMatching(win.getBounds());
   const maxW = display.workAreaSize.width;
@@ -163,6 +168,11 @@ function fitWindowToViewportSize(win, targetContentWidth, targetContentHeight) {
 
   const nextW = Math.max(640, Math.min(maxW, Math.round(targetContentWidth)));
   const nextH = Math.max(400, Math.min(maxH, Math.round(targetContentHeight)));
+
+  if (win.isMaximized() && (nextW < maxW || nextH < maxH)) {
+    win.unmaximize();
+  }
+
   const [curW, curH] = win.getContentSize();
   if (curW === nextW && curH === nextH) return false;
 
@@ -516,6 +526,11 @@ if (gotLock) {
     return getDefaultEdid();
   });
 
+  ipcMain.handle('glkvm:get-common-resolutions', (event) => {
+    if (!isMainFrameSender(event)) return [];
+    return COMMON_RESOLUTIONS;
+  });
+
   ipcMain.handle('glkvm:get-minimal-ui', (event) => (isMainFrameSender(event) ? minimalUi : false));
 
   ipcMain.handle('glkvm:toggle-minimal-ui', (event, enable) => {
@@ -544,9 +559,9 @@ if (gotLock) {
     return setAutoAdaptFullscreen(mainWindow, next);
   });
 
-  ipcMain.handle('glkvm:fit-window-size', (event, { width, height }) => {
+  ipcMain.handle('glkvm:fit-window-size', (event, { width, height, force = false }) => {
     if (!isMainFrameSender(event)) return false;
-    return fitWindowToViewportSize(mainWindow, width, height);
+    return fitWindowToViewportSize(mainWindow, width, height, { force: Boolean(force) });
   });
 
   ipcMain.handle('glkvm:window-control', (event, action) => {
