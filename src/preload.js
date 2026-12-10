@@ -338,6 +338,9 @@ function handleShortcut(payload) {
 // ---------------------------------------------------------------------------
 
 let minimalUiActive = false;
+let borderlessActive = false;
+let hideCursorInShareMode = true;
+let preBorderlessSize = null;
 let autoFitWindowEnabled = true;
 let autoAdaptFullscreenEnabled = true;
 let currentShortcuts = null;
@@ -346,12 +349,15 @@ let isWindowMaximized = false;
 let headerTitleEl = null;
 let menuPopoverEl = null;
 let menuMinimalCheckEl = null;
+let menuBorderlessCheckEl = null;
 let menuAutoFitCheckEl = null;
 let menuAutoAdaptFsCheckEl = null;
 let headerMinimalBtnEl = null;
+let headerBorderlessBtnEl = null;
 let headerAdaptBtnEl = null;
 let headerFsBtnEl = null;
 let headerMaxBtnEl = null;
+let fsExitBtnEl = null;
 const menuAccelEls = new Map();
 
 function getShortcutHint(id, fallback) {
@@ -370,7 +376,11 @@ function isSetupPage() {
 }
 
 function getEffectiveHeaderHeight() {
-  return document.fullscreenElement ? 0 : HEADERBAR_HEIGHT;
+  return document.fullscreenElement || borderlessActive ? 0 : HEADERBAR_HEIGHT;
+}
+
+function isMinimalViewportActive() {
+  return minimalUiActive || borderlessActive;
 }
 
 function closeMenu() {
@@ -412,6 +422,9 @@ function updateMinimalUiIndicators() {
   if (menuMinimalCheckEl) {
     menuMinimalCheckEl.textContent = minimalUiActive ? '✓' : '';
   }
+  if (menuBorderlessCheckEl) {
+    menuBorderlessCheckEl.textContent = borderlessActive ? '✓' : '';
+  }
   if (menuAutoFitCheckEl) {
     menuAutoFitCheckEl.textContent = autoFitWindowEnabled ? '✓' : '';
   }
@@ -425,11 +438,25 @@ function updateMinimalUiIndicators() {
       ? `Show GLKVM toolbar & status bar (${hHint})`
       : `Minimal UI — hide GLKVM toolbar & status bar (${hHint})`;
   }
+  if (headerBorderlessBtnEl) {
+    const bHint = getShortcutHint('toggleBorderless', 'Ctrl+Alt+Shift+B');
+    headerBorderlessBtnEl.classList.toggle('is-active', borderlessActive);
+    headerBorderlessBtnEl.title = `Borderless / Share Mode — hide window frame (${bHint})`;
+  }
   if (headerAdaptBtnEl) {
     headerAdaptBtnEl.title = `Adapt remote resolution to window (${getShortcutHint('adaptResolution', 'Ctrl+Alt+Shift+A')})`;
   }
   if (headerFsBtnEl) {
     headerFsBtnEl.title = `Fullscreen (${getShortcutHint('toggleFullscreen', 'Ctrl+Alt+Shift+F')})`;
+  }
+  if (fsExitBtnEl) {
+    if (document.fullscreenElement) {
+      fsExitBtnEl.textContent = 'Exit Fullscreen';
+      fsExitBtnEl.title = `Exit Fullscreen (${getShortcutHint('toggleFullscreen', 'Ctrl+Alt+Shift+F')})`;
+    } else {
+      fsExitBtnEl.textContent = 'Exit Share Mode';
+      fsExitBtnEl.title = `Show window frame (${getShortcutHint('toggleBorderless', 'Ctrl+Alt+Shift+B')})`;
+    }
   }
 }
 
@@ -474,6 +501,20 @@ function ensureHeaderBar() {
       ipcRenderer.invoke('glkvm:toggle-minimal-ui');
     });
     left.appendChild(headerMinimalBtnEl);
+
+    headerBorderlessBtnEl = document.createElement('button');
+    headerBorderlessBtnEl.type = 'button';
+    headerBorderlessBtnEl.className = 'glkvm-hb-btn';
+    headerBorderlessBtnEl.setAttribute('aria-label', 'Toggle Borderless Share Mode');
+    headerBorderlessBtnEl.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M12 15V9m0 0l-3 3m3-3l3 3"/></svg>`;
+    headerBorderlessBtnEl.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      headerBorderlessBtnEl.blur();
+      closeMenu();
+      ipcRenderer.invoke('glkvm:toggle-borderless');
+    });
+    left.appendChild(headerBorderlessBtnEl);
 
     headerAdaptBtnEl = document.createElement('button');
     headerAdaptBtnEl.type = 'button';
@@ -706,6 +747,15 @@ function ensureHeaderBar() {
       onClick: () => ipcRenderer.invoke('glkvm:host-action', 'fullscreen'),
     });
     addItem({
+      label: 'Borderless / Share Mode',
+      accel: 'Ctrl+Alt+Shift+B',
+      accelId: 'toggleBorderless',
+      checkRef: (el) => {
+        menuBorderlessCheckEl = el;
+      },
+      onClick: () => ipcRenderer.invoke('glkvm:toggle-borderless'),
+    });
+    addItem({
       label: 'Auto-fit Window to EDID',
       checkRef: (el) => {
         menuAutoFitCheckEl = el;
@@ -816,6 +866,14 @@ function ensureHeaderBar() {
       return b;
     };
 
+    fsExitBtnEl = makeFsBtn('Exit Fullscreen', 'Exit Fullscreen (Ctrl+Alt+Shift+F)', () => {
+      if (document.fullscreenElement) {
+        ipcRenderer.invoke('glkvm:host-action', 'fullscreen');
+      } else if (borderlessActive) {
+        ipcRenderer.invoke('glkvm:toggle-borderless', false);
+      }
+    });
+
     fsBar.append(
       makeFsBtn(
         '☰ Menu',
@@ -831,9 +889,7 @@ function ensureHeaderBar() {
       makeFsBtn('Adapt Resolution', 'Adapt remote resolution (Ctrl+Alt+Shift+A)', () =>
         adaptResolutionToWindow()
       ),
-      makeFsBtn('Exit Fullscreen', 'Exit Fullscreen (Ctrl+Alt+Shift+F)', () =>
-        ipcRenderer.invoke('glkvm:host-action', 'fullscreen')
-      )
+      fsExitBtnEl
     );
 
     document.body.append(fsTrigger, fsBar);
@@ -884,10 +940,10 @@ function findSizedVideoContainer() {
 }
 
 function fitVideoToMinimalViewport() {
-  if (!minimalUiActive || isSetupPage() || applyingVideoFit) return;
+  if (!isMinimalViewportActive() || isSetupPage() || applyingVideoFit) return null;
   const media = getStreamMedia();
   const container = findSizedVideoContainer();
-  if (!media || !container) return;
+  if (!media || !container) return null;
 
   // Use .player-outer dimensions when available so opening GLKVM's left/right
   // side panels (Session, Toolbox, Settings) in Minimal UI never overlaps the stream.
@@ -911,7 +967,7 @@ function fitVideoToMinimalViewport() {
   }
 
   const nextCss = `width: ${fitW}px !important; height: ${fitH}px !important;`;
-  if (container.getAttribute('style') === nextCss) return;
+  if (container.getAttribute('style') === nextCss) return { fitW, fitH };
 
   applyingVideoFit = true;
   try {
@@ -920,6 +976,7 @@ function fitVideoToMinimalViewport() {
   } finally {
     applyingVideoFit = false;
   }
+  return { fitW, fitH };
 }
 
 function attachPlayerOuterObserver() {
@@ -929,7 +986,7 @@ function attachPlayerOuterObserver() {
   observedPlayerOuterEl = playerOuter;
   if (typeof ResizeObserver === 'function') {
     playerOuterObserver = new ResizeObserver(() => {
-      if (minimalUiActive) fitVideoToMinimalViewport();
+      if (isMinimalViewportActive()) fitVideoToMinimalViewport();
     });
     playerOuterObserver.observe(playerOuter);
   }
@@ -942,12 +999,12 @@ function attachVideoContainerObserver() {
   if (videoContainerObserver) videoContainerObserver.disconnect();
   observedContainerEl = container;
   videoContainerObserver = new MutationObserver(() => {
-    if (minimalUiActive && !applyingVideoFit) {
+    if (isMinimalViewportActive() && !applyingVideoFit) {
       fitVideoToMinimalViewport();
     }
   });
   videoContainerObserver.observe(container, { attributes: true, attributeFilter: ['style'] });
-  if (minimalUiActive) {
+  if (isMinimalViewportActive()) {
     fitVideoToMinimalViewport();
   }
 }
@@ -957,7 +1014,7 @@ function applyMinimalUi(active, notify = true) {
   document.documentElement.classList.toggle('glkvm-minimal-ui', minimalUiActive);
   updateMinimalUiIndicators();
 
-  if (minimalUiActive) {
+  if (isMinimalViewportActive()) {
     attachVideoContainerObserver();
     requestAnimationFrame(() => fitVideoToMinimalViewport());
     setTimeout(() => fitVideoToMinimalViewport(), 120);
@@ -972,6 +1029,77 @@ function applyMinimalUi(active, notify = true) {
       minimalUiActive
         ? `Minimal UI · ${getShortcutHint('toggleMinimalUi', 'Ctrl+Alt+Shift+H')} to show GLKVM toolbar`
         : 'Full GLKVM UI restored'
+    );
+  }
+}
+
+function syncShareCursorClass() {
+  document.documentElement.classList.toggle(
+    'glkvm-hide-cursor',
+    Boolean(borderlessActive && hideCursorInShareMode)
+  );
+}
+
+function applyBorderlessMode(active, notify = true) {
+  const next = Boolean(active);
+  const changed = next !== borderlessActive;
+
+  if (changed && next && !document.fullscreenElement) {
+    preBorderlessSize = {
+      width: window.innerWidth,
+      height: window.innerHeight,
+      wasMaximized: isWindowMaximized,
+    };
+  }
+
+  borderlessActive = next;
+  document.documentElement.classList.toggle('glkvm-borderless', borderlessActive);
+  syncShareCursorClass();
+  closeMenu();
+  const fsBar = document.getElementById('glkvm-fs-floating-bar');
+  if (fsBar && !borderlessActive && !document.fullscreenElement) {
+    fsBar.classList.remove('is-visible');
+  }
+  updateMinimalUiIndicators();
+
+  if (isMinimalViewportActive()) {
+    attachVideoContainerObserver();
+    requestAnimationFrame(() => {
+      const fitted = fitVideoToMinimalViewport();
+      // Snap window tightly to the fitted stream dimensions so no letterbox/border remains.
+      if (changed && borderlessActive && fitted && !document.fullscreenElement) {
+        ipcRenderer.invoke('glkvm:fit-window-size', {
+          width: fitted.fitW,
+          height: fitted.fitH,
+          force: true,
+        });
+      }
+    });
+    setTimeout(() => fitVideoToMinimalViewport(), 120);
+  } else {
+    requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+    setTimeout(() => window.dispatchEvent(new Event('resize')), 120);
+  }
+
+  if (changed && !borderlessActive && preBorderlessSize && !document.fullscreenElement) {
+    const restore = preBorderlessSize;
+    preBorderlessSize = null;
+    if (restore.wasMaximized && !isWindowMaximized) {
+      ipcRenderer.invoke('glkvm:window-control', 'toggle-maximize');
+    } else if (!restore.wasMaximized) {
+      ipcRenderer.invoke('glkvm:fit-window-size', {
+        width: restore.width,
+        height: restore.height,
+        force: true,
+      });
+    }
+  }
+
+  if (notify) {
+    showToast(
+      borderlessActive
+        ? `Borderless / Share Mode · hover top edge or press ${getShortcutHint('toggleBorderless', 'Ctrl+Alt+Shift+B')} to exit`
+        : 'Window frame restored'
     );
   }
 }
@@ -1384,7 +1512,8 @@ async function syncKeyboardLock() {
   const isFs = Boolean(document.fullscreenElement);
   document.documentElement.classList.toggle('glkvm-is-fullscreen', isFs);
   closeMenu();
-  if (minimalUiActive) {
+  updateMinimalUiIndicators();
+  if (isMinimalViewportActive()) {
     requestAnimationFrame(() => fitVideoToMinimalViewport());
   }
   handleFullscreenAutoAdapt(isFs);
@@ -1410,7 +1539,7 @@ async function syncKeyboardLock() {
 window.addEventListener('DOMContentLoaded', () => {
   document.addEventListener('fullscreenchange', syncKeyboardLock);
   window.addEventListener('resize', () => {
-    if (minimalUiActive) fitVideoToMinimalViewport();
+    if (isMinimalViewportActive()) fitVideoToMinimalViewport();
   });
 
   ensureHeaderBar();
@@ -1421,6 +1550,13 @@ window.addEventListener('DOMContentLoaded', () => {
   if (!isSetupPage()) {
     ipcRenderer.invoke('glkvm:get-minimal-ui').then((enabled) => {
       applyMinimalUi(Boolean(enabled), false);
+    });
+    ipcRenderer.invoke('glkvm:get-borderless').then((enabled) => {
+      applyBorderlessMode(Boolean(enabled), false);
+    });
+    ipcRenderer.invoke('glkvm:get-hide-cursor-share').then((enabled) => {
+      hideCursorInShareMode = enabled !== false;
+      syncShareCursorClass();
     });
     ipcRenderer.invoke('glkvm:get-auto-fit-window').then((enabled) => {
       autoFitWindowEnabled = Boolean(enabled);
@@ -1581,17 +1717,24 @@ function closeShortcutsDialog() {
 async function openShortcutsDialog() {
   if (isSetupPage() || !document.body) return;
 
-  const [{ shortcuts, hostActions }, currentKeymap, currentSaturation, currentBypassColorMgmt] =
-    await Promise.all([
-      ipcRenderer.invoke('glkvm:get-shortcuts'),
-      ipcRenderer.invoke('glkvm:get-keymap'),
-      ipcRenderer.invoke('glkvm:get-video-saturation'),
-      ipcRenderer.invoke('glkvm:get-bypass-color-management'),
-    ]);
+  const [
+    { shortcuts, hostActions },
+    currentKeymap,
+    currentSaturation,
+    currentBypassColorMgmt,
+    currentHideCursorShare,
+  ] = await Promise.all([
+    ipcRenderer.invoke('glkvm:get-shortcuts'),
+    ipcRenderer.invoke('glkvm:get-keymap'),
+    ipcRenderer.invoke('glkvm:get-video-saturation'),
+    ipcRenderer.invoke('glkvm:get-bypass-color-management'),
+    ipcRenderer.invoke('glkvm:get-hide-cursor-share'),
+  ]);
 
   savedVideoSaturation = applyVideoSaturation(currentSaturation);
   let draftSaturation = savedVideoSaturation;
   const initialBypassColorMgmt = currentBypassColorMgmt !== false;
+  const initialHideCursorShare = currentHideCursorShare !== false;
   const draft = JSON.parse(JSON.stringify(shortcuts));
 
   if (!settingsBackdropEl) {
@@ -1672,6 +1815,20 @@ async function openShortcutsDialog() {
   });
   cmRow.append(cmLabel, cmCheckbox);
   videoSection.appendChild(cmRow);
+
+  const curRow = document.createElement('div');
+  curRow.className = 'glkvm-sd-row';
+  const curLabel = document.createElement('label');
+  curLabel.textContent = 'Hide local cursor in Borderless / Share Mode';
+  curLabel.style.cursor = 'pointer';
+  const curCheckbox = document.createElement('input');
+  curCheckbox.type = 'checkbox';
+  curCheckbox.checked = initialHideCursorShare;
+  curLabel.addEventListener('click', () => {
+    curCheckbox.checked = !curCheckbox.checked;
+  });
+  curRow.append(curLabel, curCheckbox);
+  videoSection.appendChild(curRow);
   body.appendChild(videoSection);
 
   // Keymap setting
@@ -1880,6 +2037,11 @@ async function openShortcutsDialog() {
       'glkvm:save-bypass-color-management',
       cmCheckbox.checked
     );
+    hideCursorInShareMode = await ipcRenderer.invoke(
+      'glkvm:save-hide-cursor-share',
+      curCheckbox.checked
+    );
+    syncShareCursorClass();
     const saved = await ipcRenderer.invoke('glkvm:save-shortcuts', draft);
     syncMenuShortcutLabels(saved);
     showToast(
@@ -1905,6 +2067,7 @@ ipcRenderer.on('glkvm:adapt-resolution', () => adaptResolutionToWindow());
 ipcRenderer.on('glkvm:paste-clipboard', () => pasteClipboardToRemote());
 ipcRenderer.on('glkvm:shortcuts-changed', (_event, next) => syncMenuShortcutLabels(next));
 ipcRenderer.on('glkvm:minimal-ui-changed', (_event, active) => applyMinimalUi(active, true));
+ipcRenderer.on('glkvm:borderless-changed', (_event, active) => applyBorderlessMode(active, true));
 ipcRenderer.on('glkvm:auto-fit-changed', (_event, enabled) => {
   autoFitWindowEnabled = Boolean(enabled);
   updateMinimalUiIndicators();

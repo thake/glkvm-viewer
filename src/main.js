@@ -133,6 +133,7 @@ app.on('certificate-error', (event, _webContents, url, _error, _certificate, cal
 
 let mainWindow = null;
 let minimalUi = true;
+let borderlessMode = false;
 let autoFitWindow = true;
 let autoAdaptFullscreen = true;
 let activeShortcuts = normalizeShortcuts();
@@ -145,6 +146,14 @@ function setMinimalUi(win, enable) {
     win.webContents.send('glkvm:minimal-ui-changed', minimalUi);
   }
   return minimalUi;
+}
+
+function setBorderlessMode(win, enable) {
+  borderlessMode = Boolean(enable);
+  if (win && !win.isDestroyed()) {
+    win.webContents.send('glkvm:borderless-changed', borderlessMode);
+  }
+  return borderlessMode;
 }
 
 function setAutoFitWindow(win, enable) {
@@ -288,6 +297,12 @@ function createWindow() {
       event.preventDefault();
       suppressedKeyUps.add(code);
       toggleDomFullscreen(mainWindow);
+      return;
+    }
+    if (matchesChord(input, host.toggleBorderless)) {
+      event.preventDefault();
+      suppressedKeyUps.add(code);
+      setBorderlessMode(mainWindow, !borderlessMode);
       return;
     }
     if (matchesChord(input, host.toggleMinimalUi)) {
@@ -496,6 +511,18 @@ if (gotLock) {
     return clean;
   });
 
+  ipcMain.handle('glkvm:get-hide-cursor-share', (event) => {
+    if (!isMainFrameSender(event)) return true;
+    return loadConfig().hideCursorInShareMode !== false;
+  });
+
+  ipcMain.handle('glkvm:save-hide-cursor-share', (event, enabled) => {
+    if (!isMainFrameSender(event)) return true;
+    const clean = Boolean(enabled);
+    saveConfig({ hideCursorInShareMode: clean });
+    return clean;
+  });
+
   ipcMain.handle('glkvm:get-shortcuts', (event) => {
     if (!isMainFrameSender(event)) return null;
     return {
@@ -551,6 +578,16 @@ if (gotLock) {
     if (!isMainFrameSender(event)) return minimalUi;
     const next = typeof enable === 'boolean' ? enable : !minimalUi;
     return setMinimalUi(mainWindow, next);
+  });
+
+  ipcMain.handle('glkvm:get-borderless', (event) =>
+    isMainFrameSender(event) ? borderlessMode : false
+  );
+
+  ipcMain.handle('glkvm:toggle-borderless', (event, enable) => {
+    if (!isMainFrameSender(event)) return borderlessMode;
+    const next = typeof enable === 'boolean' ? enable : !borderlessMode;
+    return setBorderlessMode(mainWindow, next);
   });
 
   ipcMain.handle('glkvm:get-auto-fit-window', (event) =>

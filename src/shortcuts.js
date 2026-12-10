@@ -3,6 +3,7 @@
 
 const HOST_ACTIONS = [
   { id: 'toggleFullscreen', label: 'Toggle Fullscreen' },
+  { id: 'toggleBorderless', label: 'Toggle Borderless / Share Mode' },
   { id: 'toggleMinimalUi', label: 'Toggle Minimal UI' },
   { id: 'adaptResolution', label: 'Adapt Resolution' },
   { id: 'pasteClipboard', label: 'Paste Clipboard' },
@@ -15,6 +16,7 @@ const HOST_ACTIONS = [
 const DEFAULT_SHORTCUTS = {
   host: {
     toggleFullscreen: { code: 'KeyF', control: true, alt: true, shift: true, meta: false },
+    toggleBorderless: { code: 'KeyB', control: true, alt: true, shift: true, meta: false },
     toggleMinimalUi: { code: 'KeyH', control: true, alt: true, shift: true, meta: false },
     adaptResolution: { code: 'KeyA', control: true, alt: true, shift: true, meta: false },
     pasteClipboard: { code: 'KeyV', control: true, alt: true, shift: true, meta: false },

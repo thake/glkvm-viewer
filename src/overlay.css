@@ -1,7 +1,8 @@
 :root {
   --glkvm-bar-h: 38px;
 }
-html.glkvm-is-fullscreen {
+html.glkvm-is-fullscreen,
+html.glkvm-borderless {
   --glkvm-bar-h: 0px;
 }
 #glkvm-viewer-headerbar {
@@ -23,7 +24,8 @@ html.glkvm-is-fullscreen {
   user-select: none;
   -webkit-app-region: drag;
 }
-html.glkvm-is-fullscreen #glkvm-viewer-headerbar {
+html.glkvm-is-fullscreen #glkvm-viewer-headerbar,
+html.glkvm-borderless #glkvm-viewer-headerbar {
   display: none !important;
 }
 #glkvm-viewer-headerbar .glkvm-hb-left,
@@ -199,9 +201,10 @@ html.glkvm-has-headerbar .layout-content {
   height: calc(100vh - var(--glkvm-bar-h) - 50px) !important;
 }
 
-/* Minimal UI: keep .header-box off-layer so Ant Design dropdown triggers
-   retain valid bounding boxes directly beneath the HeaderBar. */
-html.glkvm-minimal-ui .header-box {
+/* Minimal UI & Borderless Share Mode: keep .header-box off-layer so Ant Design
+   dropdown triggers retain valid bounding boxes directly beneath the HeaderBar. */
+html.glkvm-minimal-ui .header-box,
+html.glkvm-borderless .header-box {
   position: fixed !important;
   top: 0 !important;
   left: 0 !important;
@@ -214,17 +217,41 @@ html.glkvm-minimal-ui .header-box {
   border: none !important;
 }
 html.glkvm-minimal-ui .un-collapse-triangle,
-html.glkvm-minimal-ui .kvm-video-info {
+html.glkvm-minimal-ui .kvm-video-info,
+html.glkvm-borderless .un-collapse-triangle,
+html.glkvm-borderless .kvm-video-info {
   display: none !important;
 }
 html.glkvm-minimal-ui .layout-content,
 html.glkvm-minimal-ui .kvm-page,
-html.glkvm-minimal-ui .player-outer {
+html.glkvm-minimal-ui .player-outer,
+html.glkvm-borderless .layout-content,
+html.glkvm-borderless .kvm-page,
+html.glkvm-borderless .player-outer {
   height: calc(100vh - var(--glkvm-bar-h)) !important;
   max-height: calc(100vh - var(--glkvm-bar-h)) !important;
 }
+html.glkvm-borderless,
+html.glkvm-borderless body,
+html.glkvm-borderless #app,
+html.glkvm-borderless .ant-layout,
+html.glkvm-borderless .layout-content,
+html.glkvm-borderless .kvm-page,
+html.glkvm-borderless .player-outer,
+html.glkvm-borderless #stream-window,
+html.glkvm-borderless #stream-box {
+  background: #000000 !important;
+  border: none !important;
+  outline: none !important;
+}
+html.glkvm-borderless.glkvm-hide-cursor #stream-window,
+html.glkvm-borderless.glkvm-hide-cursor #stream-box,
+html.glkvm-borderless.glkvm-hide-cursor #stream-canvas,
+html.glkvm-borderless.glkvm-hide-cursor #stream-video {
+  cursor: none !important;
+}
 
-/* Fullscreen + Minimal UI top-edge reveal pill */
+/* Fullscreen + Minimal UI and Borderless Share Mode top-edge reveal pill */
 #glkvm-fs-edge-trigger {
   position: fixed;
   top: 0;
@@ -235,7 +262,8 @@ html.glkvm-minimal-ui .player-outer {
   z-index: 2147483645;
   display: none;
 }
-html.glkvm-is-fullscreen.glkvm-minimal-ui #glkvm-fs-edge-trigger {
+html.glkvm-is-fullscreen.glkvm-minimal-ui #glkvm-fs-edge-trigger,
+html.glkvm-borderless #glkvm-fs-edge-trigger {
   display: block;
 }
 #glkvm-fs-floating-bar {
@@ -257,17 +285,21 @@ html.glkvm-is-fullscreen.glkvm-minimal-ui #glkvm-fs-edge-trigger {
   color: #f3f4f6;
   opacity: 0;
   pointer-events: none;
+  -webkit-app-region: drag;
   transition: transform 160ms ease, opacity 160ms ease;
 }
-html.glkvm-is-fullscreen.glkvm-minimal-ui #glkvm-fs-floating-bar {
+html.glkvm-is-fullscreen.glkvm-minimal-ui #glkvm-fs-floating-bar,
+html.glkvm-borderless #glkvm-fs-floating-bar {
   display: inline-flex;
 }
-html.glkvm-is-fullscreen.glkvm-minimal-ui #glkvm-fs-floating-bar.is-visible {
+html.glkvm-is-fullscreen.glkvm-minimal-ui #glkvm-fs-floating-bar.is-visible,
+html.glkvm-borderless #glkvm-fs-floating-bar.is-visible {
   transform: translate(-50%, 0);
   opacity: 1;
   pointer-events: auto;
 }
 #glkvm-fs-floating-bar button {
+  -webkit-app-region: no-drag;
   border: none;
   border-radius: 999px;
   padding: 4px 10px;
