@@ -188,7 +188,19 @@ function fitWindowToViewportSize(win, targetContentWidth, targetContentHeight, {
   const nextH = Math.max(400, Math.min(maxH, Math.round(targetContentHeight)));
 
   if (win.isMaximized() && (nextW < maxW || nextH < maxH)) {
+    // On Wayland, unmaximize() is asynchronous; wait for the unmaximize event
+    // before applying setContentSize so the compositor doesn't overwrite it with
+    // the pre-maximize window dimensions.
+    let applied = false;
+    const applySize = () => {
+      if (applied || win.isDestroyed()) return;
+      applied = true;
+      win.setContentSize(nextW, nextH);
+    };
+    win.once('unmaximize', () => setTimeout(applySize, 40));
+    setTimeout(applySize, 250);
     win.unmaximize();
+    return true;
   }
 
   const [curW, curH] = win.getContentSize();

@@ -231,6 +231,17 @@ html.glkvm-borderless .player-outer {
   height: calc(100vh - var(--glkvm-bar-h)) !important;
   max-height: calc(100vh - var(--glkvm-bar-h)) !important;
 }
+/* Ensure WebRTC <video> and Direct <canvas> scale up to fill #stream-window when enlarged
+   (overrides GLKVM's #stream-window.is-fixed-scale width/height: unset !important while
+   preserving GLKVM's explicit 1:1 .is-fixed-pixel mode). */
+html.glkvm-has-headerbar #stream-window:not(.is-fixed-pixel) #stream-box #stream-video,
+html.glkvm-has-headerbar #stream-window:not(.is-fixed-pixel) #stream-box #stream-canvas {
+  width: 100% !important;
+  height: 100% !important;
+  max-width: 100% !important;
+  max-height: 100% !important;
+  object-fit: contain !important;
+}
 html.glkvm-borderless,
 html.glkvm-borderless body,
 html.glkvm-borderless #app,
@@ -238,6 +249,8 @@ html.glkvm-borderless .ant-layout,
 html.glkvm-borderless .layout-content,
 html.glkvm-borderless .kvm-page,
 html.glkvm-borderless .player-outer,
+html.glkvm-borderless .player-container,
+html.glkvm-borderless .player-content,
 html.glkvm-borderless #stream-window,
 html.glkvm-borderless #stream-box {
   background: #000000 !important;
@@ -312,6 +325,67 @@ html.glkvm-borderless #glkvm-fs-floating-bar.is-visible {
 }
 #glkvm-fs-floating-bar button:hover {
   background: rgba(53, 132, 228, 0.85);
+  color: #ffffff;
+}
+
+/* Borderless / Share Mode top-right window controls hover reveal */
+#glkvm-corner-edge-trigger {
+  position: fixed;
+  top: 0;
+  right: 0;
+  width: 120px;
+  height: 14px;
+  z-index: 2147483645;
+  display: none;
+}
+html.glkvm-borderless:not(.glkvm-is-fullscreen) #glkvm-corner-edge-trigger {
+  display: block;
+}
+#glkvm-corner-winbar {
+  position: fixed;
+  top: 10px;
+  right: 10px;
+  transform: translateY(-64px);
+  z-index: 2147483646;
+  display: none;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 999px;
+  background: rgba(32, 32, 36, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.48);
+  opacity: 0;
+  pointer-events: none;
+  transition: transform 160ms ease, opacity 160ms ease;
+}
+html.glkvm-borderless:not(.glkvm-is-fullscreen) #glkvm-corner-winbar {
+  display: inline-flex;
+}
+html.glkvm-borderless:not(.glkvm-is-fullscreen) #glkvm-corner-winbar.is-visible {
+  transform: translateY(0);
+  opacity: 1;
+  pointer-events: auto;
+}
+#glkvm-corner-winbar .glkvm-hb-winbtn {
+  border: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  color: #e5e7eb;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+#glkvm-corner-winbar .glkvm-hb-winbtn:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+#glkvm-corner-winbar .glkvm-hb-winbtn.is-close:hover {
+  background: #e01b24;
   color: #ffffff;
 }
 

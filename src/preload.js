@@ -357,6 +357,7 @@ let headerBorderlessBtnEl = null;
 let headerAdaptBtnEl = null;
 let headerFsBtnEl = null;
 let headerMaxBtnEl = null;
+let cornerMaxBtnEl = null;
 let fsExitBtnEl = null;
 const menuAccelEls = new Map();
 
@@ -411,11 +412,15 @@ function clickGlkvmHeaderAction(iconHref) {
 }
 
 function updateMaximizeIcon() {
-  if (!headerMaxBtnEl) return;
-  headerMaxBtnEl.title = isWindowMaximized ? 'Restore' : 'Maximize';
-  headerMaxBtnEl.innerHTML = isWindowMaximized
+  const title = isWindowMaximized ? 'Restore' : 'Maximize';
+  const svg = isWindowMaximized
     ? `<svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="3.2" y="1.5" width="7.2" height="7.2" rx="1"/><rect x="1.5" y="3.3" width="7.2" height="7.2" rx="1" fill="#242424"/></svg>`
     : `<svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="2" width="8" height="8" rx="1"/></svg>`;
+  for (const btn of [headerMaxBtnEl, cornerMaxBtnEl]) {
+    if (!btn) continue;
+    btn.title = title;
+    btn.innerHTML = svg;
+  }
 }
 
 function updateMinimalUiIndicators() {
@@ -893,6 +898,66 @@ function ensureHeaderBar() {
     );
 
     document.body.append(fsTrigger, fsBar);
+
+    // Top-right hover reveal window controls for Borderless / Share Mode.
+    const cornerTrigger = document.createElement('div');
+    cornerTrigger.id = 'glkvm-corner-edge-trigger';
+
+    const cornerBar = document.createElement('div');
+    cornerBar.id = 'glkvm-corner-winbar';
+
+    let cornerHideTimer = null;
+    const showCornerBar = () => {
+      clearTimeout(cornerHideTimer);
+      cornerBar.classList.add('is-visible');
+    };
+    const scheduleHideCornerBar = () => {
+      clearTimeout(cornerHideTimer);
+      cornerHideTimer = setTimeout(() => {
+        cornerBar.classList.remove('is-visible');
+      }, 550);
+    };
+
+    cornerTrigger.addEventListener('mouseenter', showCornerBar);
+    cornerTrigger.addEventListener('mouseleave', scheduleHideCornerBar);
+    cornerBar.addEventListener('mouseenter', showCornerBar);
+    cornerBar.addEventListener('mouseleave', scheduleHideCornerBar);
+
+    const cornerMinBtn = document.createElement('button');
+    cornerMinBtn.type = 'button';
+    cornerMinBtn.className = 'glkvm-hb-winbtn';
+    cornerMinBtn.title = 'Minimize';
+    cornerMinBtn.innerHTML = `<svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M2.5 6.5h7"/></svg>`;
+    cornerMinBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      cornerMinBtn.blur();
+      cornerBar.classList.remove('is-visible');
+      ipcRenderer.invoke('glkvm:window-control', 'minimize');
+    });
+
+    cornerMaxBtnEl = document.createElement('button');
+    cornerMaxBtnEl.type = 'button';
+    cornerMaxBtnEl.className = 'glkvm-hb-winbtn';
+    cornerMaxBtnEl.addEventListener('click', (e) => {
+      e.stopPropagation();
+      cornerMaxBtnEl.blur();
+      cornerBar.classList.remove('is-visible');
+      ipcRenderer.invoke('glkvm:window-control', 'toggle-maximize');
+    });
+
+    const cornerCloseBtn = document.createElement('button');
+    cornerCloseBtn.type = 'button';
+    cornerCloseBtn.className = 'glkvm-hb-winbtn is-close';
+    cornerCloseBtn.title = 'Close';
+    cornerCloseBtn.innerHTML = `<svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M3 3l6 6M9 3l-6 6"/></svg>`;
+    cornerCloseBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      ipcRenderer.invoke('glkvm:window-control', 'close');
+    });
+
+    cornerBar.append(cornerMinBtn, cornerMaxBtnEl, cornerCloseBtn);
+    updateMaximizeIcon();
+    document.body.append(cornerTrigger, cornerBar);
   }
 
   updateMinimalUiIndicators();
@@ -913,11 +978,15 @@ let observedPlayerOuterEl = null;
 let applyingVideoFit = false;
 
 function getStreamMedia() {
-  const canvas = document.getElementById('stream-canvas') || document.querySelector('canvas');
+  const canvas =
+    document.getElementById('stream-canvas') || document.querySelector('#stream-box canvas');
   if (canvas && canvas.width > 0 && canvas.height > 0) {
     return { el: canvas, width: canvas.width, height: canvas.height, kind: 'canvas' };
   }
-  const video = document.querySelector('video');
+  const video =
+    document.getElementById('stream-video') ||
+    document.querySelector('#stream-box video') ||
+    document.querySelector('video');
   if (video && video.videoWidth > 0 && video.videoHeight > 0) {
     return { el: video, width: video.videoWidth, height: video.videoHeight, kind: 'video' };
   }
@@ -1059,6 +1128,10 @@ function applyBorderlessMode(active, notify = true) {
   const fsBar = document.getElementById('glkvm-fs-floating-bar');
   if (fsBar && !borderlessActive && !document.fullscreenElement) {
     fsBar.classList.remove('is-visible');
+  }
+  const cornerBar = document.getElementById('glkvm-corner-winbar');
+  if (cornerBar && !borderlessActive) {
+    cornerBar.classList.remove('is-visible');
   }
   updateMinimalUiIndicators();
 
