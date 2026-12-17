@@ -1665,8 +1665,19 @@ async function resolveGlkvmKeymap() {
   const configured = await ipcRenderer.invoke('glkvm:get-keymap').catch(() => '');
   if (configured) return configured;
   try {
-    const lang = (localStorage.getItem('gl-kvm-language-key') || '').toLowerCase();
+    const lang = (
+      localStorage.getItem('gl-kvm-language-key') ||
+      navigator.language ||
+      ''
+    ).toLowerCase();
+    if (lang.startsWith('de-ch')) return 'de-ch';
     if (lang.startsWith('de')) return 'de';
+    if (lang.startsWith('fr')) return 'fr';
+    if (lang.startsWith('es')) return 'es';
+    if (lang.startsWith('it')) return 'it';
+    if (lang.startsWith('pt')) return 'pt';
+    if (lang.startsWith('ja')) return 'ja';
+    if (lang.startsWith('en-gb')) return 'en-gb';
   } catch {
     // Fall back to en-us.
   }
@@ -1687,8 +1698,13 @@ async function pasteClipboardToRemote() {
       return;
     }
 
+    // Release any held shortcut modifiers (e.g. Ctrl+Alt+Shift from Ctrl+Alt+Shift+V)
+    // before GLKVM starts typing, otherwise the remote OS receives Ctrl+Alt+Shift+<char>.
+    releaseModifiers(HOST_MODIFIERS);
+    await new Promise((resolve) => setTimeout(resolve, 40));
+
     const keymap = await resolveGlkvmKeymap();
-    showToast(`Typing ${text.length} chars to remote…`);
+    showToast(`Typing ${text.length} chars (${keymap})…`);
 
     const headers = { 'Content-Type': 'text/plain;charset=UTF-8' };
     const token = getGlkvmToken();
@@ -1712,7 +1728,7 @@ async function pasteClipboardToRemote() {
       return;
     }
 
-    showToast(`Pasted ${text.length} chars to remote`);
+    showToast(`Pasted ${text.length} chars (${keymap})`);
   } catch (err) {
     showToast(`Paste failed: ${err?.message || 'unknown error'}`);
   } finally {
@@ -1913,15 +1929,16 @@ async function openShortcutsDialog() {
   kmLabel.textContent = 'Remote Keyboard Layout (Quick Paste)';
   const kmSelect = document.createElement('select');
   for (const [val, text] of [
-    ['', 'Auto (GLKVM language / en-us)'],
+    ['', 'Auto (GLKVM / OS language)'],
     ['en-us', 'English (US)'],
     ['de', 'Deutsch (DE)'],
+    ['de-ch', 'Deutsch (CH)'],
     ['fr', 'Français (FR)'],
     ['es', 'Español (ES)'],
-    ['uk', 'English (UK)'],
+    ['en-gb', 'English (UK)'],
     ['it', 'Italiano (IT)'],
     ['pt', 'Português (PT)'],
-    ['jp', 'Japanese (JP)'],
+    ['ja', 'Japanese (JP)'],
   ]) {
     const opt = document.createElement('option');
     opt.value = val;
