@@ -1661,9 +1661,62 @@ window.addEventListener('DOMContentLoaded', () => {
 
 let pasteBusy = false;
 
+function detectKeymapFromLayoutMap(layoutMap) {
+  if (!layoutMap || typeof layoutMap.get !== 'function') return '';
+  const get = (code) => String(layoutMap.get(code) || '').toLowerCase();
+
+  const q = get('KeyQ');
+  const w = get('KeyW');
+  const y = get('KeyY');
+  const z = get('KeyZ');
+  const bracketL = get('BracketLeft');
+  const bracketR = get('BracketRight');
+  const semi = get('Semicolon');
+  const quote = get('Quote');
+  const backslash = get('Backslash');
+
+  if (q === 'й') return 'ru';
+  if (q === 'b' && w === 'é') return 'bepo';
+  if (q === 'a' && w === 'z') return 'fr';
+
+  if (y === 'z' && z === 'y') {
+    if (bracketL === 'è' && semi === 'é') return 'fr-ch';
+    if (bracketL === 'ú' && semi === 'ů') return 'cz';
+    if (bracketL === 'ő' && semi === 'é') return 'hu';
+    if (bracketR === '¨' || semi === 'é') return 'de-ch';
+    if (bracketL === 'ü' || semi === 'ö' || quote === 'ä') return 'de';
+    return 'de';
+  }
+
+  if (q === 'q' && w === 'w') {
+    if (semi === 'ñ') return 'es';
+    if (semi === 'ò') return 'it';
+    if (semi === 'ç') return 'pt';
+    if (semi === 'ş') return 'tr';
+    if (bracketL === 'å') {
+      if (semi === 'ø') return 'no';
+      if (semi === 'æ') return 'da';
+      if (semi === 'ö') return 'sv';
+    }
+    if (backslash === '#') return 'en-gb';
+    if (backslash === '\\') return 'en-us';
+  }
+
+  return '';
+}
+
 async function resolveGlkvmKeymap() {
   const configured = await ipcRenderer.invoke('glkvm:get-keymap').catch(() => '');
   if (configured) return configured;
+  try {
+    if (navigator?.keyboard && typeof navigator.keyboard.getLayoutMap === 'function') {
+      const layoutMap = await navigator.keyboard.getLayoutMap();
+      const detected = detectKeymapFromLayoutMap(layoutMap);
+      if (detected) return detected;
+    }
+  } catch {
+    // Fall back to language heuristic.
+  }
   try {
     const lang = (
       localStorage.getItem('gl-kvm-language-key') ||
@@ -1929,7 +1982,7 @@ async function openShortcutsDialog() {
   kmLabel.textContent = 'Remote Keyboard Layout (Quick Paste)';
   const kmSelect = document.createElement('select');
   for (const [val, text] of [
-    ['', 'Auto (GLKVM / OS language)'],
+    ['', 'Auto (OS keyboard layout)'],
     ['en-us', 'English (US)'],
     ['de', 'Deutsch (DE)'],
     ['de-ch', 'Deutsch (CH)'],
